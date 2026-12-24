@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Particle-1 Pocket · 把 Particle-1 装进口袋</title>
+<meta name="description" content="Particle-1 Pocket：可安装的 PWA 客户端 + 电脑网关，手机随时和 Particle-1 对话、召唤 Agent Hive、陪伴桌宠，或者远程加入电脑上的同一个会话。">
+<meta name="theme-color" content="#080a12">
+<link rel="icon" href="particle.svg" type="image/svg+xml">
+<style>
+  :root {
+    --bg: #080a12;
+    --panel: rgba(255, 255, 255, 0.045);
+    --line: rgba(255, 255, 255, 0.09);
+    --text: #eef1fb;
+    --muted: #929cbd;
+    --accent: #8b7cff;
+    --accent-2: #22d3ee;
+    --font: "Inter", "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.6;
+    overflow-x: hidden;
+  }
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(55% 40% at 12% -5%, rgba(139, 124, 255, 0.38), transparent 70%),
+      radial-gradient(45% 38% at 96% 4%, rgba(34, 211, 238, 0.26), transparent 70%),
+      radial-gradient(60% 45% at 50% 108%, rgba(139, 124, 255, 0.16), transparent 70%);
+  }
+  a { color: inherit; text-decoration: none; }
+  .wrap { width: min(1100px, 100% - 40px); margin: 0 auto; }
+
+  nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 22px 0;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; letter-spacing: 0.01em; }
+  .brand img { width: 34px; height: 34px; border-radius: 10px; }
+  .brand span { color: var(--muted); font-weight: 500; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; display: block; line-height: 1.2; }
+  nav .links { display: flex; align-items: center; gap: 22px; font-size: 14px; color: var(--muted); }
+  nav .links a:hover { color: var(--text); }
+  .gh { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); color: var(--text) !important; background: var(--panel); }
+  @media (max-width: 640px) { nav .links a:not(.gh) { display: none; } }
+
+  header.hero {
+    text-align: center;
+    padding: 64px 0 40px;
+  }
+  .hero .mark {
+    width: 108px;
+    height: 108px;
+    margin: 0 auto 26px;
+    border-radius: 30px;
+    display: grid;
+    place-items: center;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55);
+    animation: float 5s ease-in-out infinite;
+  }
+  .hero .mark img { width: 80px; height: 80px; }
+  @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+  h1 {
+    margin: 0;
+    font-size: clamp(34px, 6vw, 62px);
+    line-height: 1.08;
+    letter-spacing: -0.025em;
+    background: linear-gradient(115deg, #ffffff 20%, #c7d2fe 55%, var(--accent-2));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .hero .lead {
+    margin: 20px auto 0;
+    max-width: 620px;
+    font-size: clamp(15px, 2.1vw, 18px);
+    color: var(--muted);
+  }
+  .badges { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 24px; }
+  .badge { padding: 6px 13px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); font-size: 12.5px; color: #c8d0ea; }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; margin-top: 30px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 12px 22px; border-radius: 14px; font-size: 15px; font-weight: 600;
+    border: 1px solid var(--line); background: var(--panel); color: var(--text);
+    transition: transform 0.15s ease, border-color 0.15s ease;
+  }
+  .btn:hover { transform: translateY(-1px); border-color: rgba(255, 255, 255, 0.25); }
+  .btn.primary { border: 0; color: #080a12; background: linear-gradient(135deg, var(--accent), var(--accent-2)); }
+  .btn svg { width: 17px; height: 17px; }
+
+  /* gallery */
+  .gallery {
+    display: flex;
+    gap: 18px;
+    overflow-x: auto;
+    padding: 26px 4px 42px;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255,255,255,.15) transparent;
+  }
+  .gallery figure {
+    margin: 0;
+    flex: 0 0 auto;
+    width: min(265px, 72vw);
+    scroll-snap-align: center;
+    text-align: center;
+  }
+  .gallery img {
+    width: 100%;
+    border-radius: 26px;
+    border: 1px solid var(--line);
+    box-shadow: 0 30px 70px rgba(0, 0, 0, 0.55);
+    display: block;
+  }
+  .gallery figcaption { margin-top: 12px; font-size: 13px; color: var(--muted); }
+
+  section { padding: 44px 0; }
+  .kicker { color: var(--accent-2); font-size: 12.5px; letter-spacing: 0.16em; text-transform: uppercase; margin: 0 0 10px; }
+  h2 { margin: 0; font-size: clamp(24px, 3.6vw, 36px); letter-spacing: -0.015em; }
+  .sub { margin: 12px 0 0; color: var(--muted); max-width: 640px; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 30px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 580px) { .grid { grid-template-columns: 1fr; } }
+  .feature {
+    padding: 20px;
+    border-radius: 20px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    backdrop-filter: blur(14px);
+    transition: transform 0.2s ease, border-color 0.2s ease;
+  }
+  .feature:hover { transform: translateY(-2px); border-color: rgba(255, 255, 255, 0.22); }
+  .feature .ico {
+    width: 38px; height: 38px; border-radius: 12px;
+    display: grid; place-items: center;
+    font-size: 19px;
+    background: linear-gradient(135deg, rgba(139,124,255,.35), rgba(34,211,238,.25));
+    border: 1px solid var(--line);
+    margin-bottom: 12px;
+  }
+  .feature h3 { margin: 0 0 6px; font-size: 15.5px; }
+  .feature p { margin: 0; font-size: 13.5px; color: var(--muted); }
+
+  .panel {
+    margin-top: 30px;
+    padding: 26px;
+    border-radius: 24px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    backdrop-filter: blur(16px);
+  }
+  pre {
+    margin: 0;
+    padding: 20px;
+    border-radius: 16px;
+    background: rgba(0, 0, 0, 0.42);
+    border: 1px solid var(--line);
+    overflow-x: auto;
+    font-family: var(--mono);
+    font-size: 13.5px;
+    line-height: 1.8;
+    color: #cfd7f5;
+  }
+  pre .c { color: #7d88ac; }
+  .steps { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 18px; }
+  @media (max-width: 720px) { .steps { grid-template-columns: 1fr; } }
+  .step { padding: 18px; border-radius: 18px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.025); }
+  .step strong { display: block; margin-bottom: 6px; font-size: 14.5px; }
+  .step p { margin: 0; font-size: 13px; color: var(--muted); }
+  .step code { font-family: var(--mono); font-size: 12.5px; background: rgba(0,0,0,.4); padding: 1px 5px; border-radius: 6px; }
+
+  footer {
+    margin-top: 30px;
+    padding: 28px 0 46px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  footer a { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <a class="brand" href="#top">
+      <img src="particle.svg" alt="Particle-1">
+      <span>Particle-1<br>Pocket Edition</span>
+    </a>
+    <div class="links">
+      <a href="#features">功能</a>
+      <a href="#gallery">截图</a>
+      <a href="#start">快速开始</a>
+      <a class="gh" href="https://github.com/yuanfamgdetaiyang/particle-pocket" target="_blank" rel="noopener">GitHub ↗</a>
+    </div>
+  </nav>
+
+  <header class="hero" id="top">
+    <div class="mark"><img src="particle.svg" alt=""></div>
+    <h1>把 Particle-1<br>装进口袋</h1>
+    <p class="lead">一个可安装到手机主屏的 PWA 客户端 + 电脑网关：手机随时和 Particle-1 对话、召唤 Agent Hive 多席位协作、陪桌宠小伙伴发呆，或者远程加入电脑上同一个会话继续干。</p>
+    <div class="badges">
+      <span class="badge">零依赖 Node 18+</span>
+      <span class="badge">可安装 PWA</span>
+      <span class="badge">六种语言</span>
+      <span class="badge">OpenAI 兼容</span>
+      <span class="badge">AES-GCM 加密回放</span>
+    </div>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/yuanfamgdetaiyang/particle-pocket" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 00-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.8-1.3-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 016 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0012 .5z"/></svg>
+        GitHub 仓库
+      </a>
+      <a class="btn" href="#start">查看快速开始</a>
+    </div>
+  </header>
+
+  <section id="gallery" style="padding-top:10px">
+    <div class="gallery">
+      <figure><img src="home.png" alt="首页" loading="lazy"><figcaption>首页 · 五个模块一屏入口</figcaption></figure>
+      <figure><img src="chat.png" alt="对话" loading="lazy"><figcaption>对话 · 流式回复 / 排队 / 语音</figcaption></figure>
+      <figure><img src="hive.png" alt="Agent Hive" loading="lazy"><figcaption>Agent Hive · 三个席位协作</figcaption></figure>
+      <figure><img src="companion.png" alt="桌宠伙伴" loading="lazy"><figcaption>伙伴 · 星空房间里的「小粒」</figcaption></figure>
+      <figure><img src="pc.png" alt="电脑会话" loading="lazy"><figcaption>电脑 · 手机和 PC 共享会话</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="features">
+    <p class="kicker">Features</p>
+    <h2>它能做什么</h2>
+    <p class="sub">围绕 Particle-1 的口袋体验：本机能用，也能连着电脑一起用。</p>
+    <div class="grid">
+      <article class="feature"><div class="ico">💬</div><h3>本机对话</h3><p>流式 SSE、Markdown / 代码块渲染、排队发送、立即插话、停止生成、语音输入。</p></article>
+      <article class="feature"><div class="ico">🐝</div><h3>Agent Hive 蜂巢</h3><p>主控 / 编码 / 侦察三个席位，分工协作或独立思考，各自流式输出。</p></article>
+      <article class="feature"><div class="ico">🌙</div><h3>Companion 伙伴</h3><p>星空房间里的桌宠「小粒」：会浮动、眨眼、被摸头会跳；记忆只存在本机。</p></article>
+      <article class="feature"><div class="ico">🖥️</div><h3>电脑共享会话</h3><p>电脑跑一个网关，手机局域网加入同一份会话，终端 pocket.mjs 一起看一起说。</p></article>
+      <article class="feature"><div class="ico">🧩</div><h3>插件市场</h3><p>代码审查、周报助手、翻译官、费曼老师、任务拆解，随时装卸叠加到提示词。</p></article>
+      <article class="feature"><div class="ico">🔌</div><h3>MCP 服务器</h3><p>管理本地 stdio MCP 服务器，测试连接并发现工具列表，附带示例服务器。</p></article>
+      <article class="feature"><div class="ico">🎭</div><h3>Tavern 角色卡</h3><p>兼容 SillyTavern v2 角色卡 JSON，导入 / 导出 / 切换人设与开场白。</p></article>
+      <article class="feature"><div class="ico">🔐</div><h3>加密回放</h3><p>对话在浏览器里用 AES-GCM 加密后上传，密钥放在链接 # 后，回放页本地解密。</p></article>
+      <article class="feature"><div class="ico">🗂️</div><h3>多会话与备份</h3><p>新建 / 切换 / 重命名 / 删除会话，全量备份导出与恢复，不包含 API Key。</p></article>
+      <article class="feature"><div class="ico">🌐</div><h3>六种语言</h3><p>简体中文 · English · 日本語 · 한국어 · Русский · Español 一键切换。</p></article>
+      <article class="feature"><div class="ico">🔊</div><h3>朗读回复</h3><p>用浏览器 SpeechSynthesis 按当前界面语言朗读，自动剥离代码与 Markdown。</p></article>
+      <article class="feature"><div class="ico">📱</div><h3>可安装 PWA</h3><p>Manifest、192/512 图标与 Service Worker 齐备，设置里有安装引导。</p></article>
+    </div>
+  </section>
+
+  <section id="start">
+    <p class="kicker">Quick start</p>
+    <h2>三步跑起来</h2>
+    <p class="sub">只需要 Node.js 18 及以上，无需 <code>npm install</code>。</p>
+    <div class="panel">
+      <pre><span class="c"># 克隆并启动网关（默认 http://127.0.0.1:4173）</span>
+git clone https://github.com/yuanfamgdetaiyang/particle-pocket.git
+cd particle-pocket
+npm start
+
+<span class="c"># 手机同 Wi-Fi 遥控电脑：终端会打印局域网地址和 token</span>
+npm run lan
+npm run pocket        <span class="c"># 电脑终端也加入同一个会话</span></pre>
+      <div class="steps">
+        <div class="step"><strong>1 · 演示模式开箱即用</strong><p>默认用本地脚本回复，界面、流式输出与会话同步都是真的。</p></div>
+        <div class="step"><strong>2 · 接上任意模型</strong><p>设置 → 模型频道 → OpenAI 兼容，填 Base URL、API Key 和模型名。</p></div>
+        <div class="step"><strong>3 · 装到手机主屏</strong><p>手机浏览器打开地址，添加到主屏幕，就是一个独立 App。</p></div>
+        <div class="step"><strong>4 · 局域网配对</strong><p><code>npm run lan</code> 生成随机 token，<code>--host</code> / <code>--port</code> 可自定义。</p></div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>Particle-1 · 由 Particle AI 创造 · Particle-1 Pocket v0.6.0</span>
+    <a href="https://github.com/yuanfamgdetaiyang/particle-pocket" target="_blank" rel="noopener">github.com/yuanfamgdetaiyang/particle-pocket ↗</a>
+  </footer>
+</div>
+</body>
+</html>

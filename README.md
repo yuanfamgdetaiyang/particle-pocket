@@ -8,6 +8,12 @@
 一个可以安装到手机主屏的轻量 PWA 客户端 + 电脑端网关：手机随时和 Particle-1 对话、召唤蜂巢多席位协作、陪桌宠小伙伴发呆，或者远程加入电脑上同一个会话继续干。</p>
 
 <p align="center">
+  <a href="https://github.com/yuanfamgdetaiyang/particle-pocket/actions/workflows/ci.yml"><img src="https://github.com/yuanfamgdetaiyang/particle-pocket/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://yuanfamgdetaiyang.github.io/particle-pocket/"><img src="https://img.shields.io/badge/project%20page-live-8b7cff" alt="Project page"></a>
+</p>
+
+<p align="center">
+  <a href="https://yuanfamgdetaiyang.github.io/particle-pocket/">项目主页</a> ·
   <a href="#快速开始">快速开始</a> ·
   <a href="#它能做什么">它能做什么</a> ·
   <a href="#目录结构">目录结构</a>

@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Syntax check
+        run: |
+          node --check server.mjs
+          node --check pocket.mjs
+          node --check mcp/demo-server.mjs
+          node --check public/app.js
+          node --check public/i18n.js
+          node --check public/sw.js
+      - name: Smoke test server
+        run: |
+          node server.mjs --port 4174 &
+          sleep 1.5
+          curl -fsS http://127.0.0.1:4174/api/health
+          echo
+          curl -fsS http://127.0.0.1:4174/api/hive/agents > /dev/null
+          curl -fsS http://127.0.0.1:4174/api/config > /dev/null
+          curl -fsS -o /dev/null http://127.0.0.1:4174/
+          echo "smoke ok"
