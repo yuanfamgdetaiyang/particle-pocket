@@ -550,7 +550,7 @@ function testMcpServer(server) {
       params: {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "particle-pocket", version: "0.6.0" },
+        clientInfo: { name: "particle-pocket", version: "0.7.0" },
       },
     });
   });
@@ -587,7 +587,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       ok: true,
       name: "particle-pocket",
-      version: "0.6.0",
+      version: "0.7.0",
       mode: config.mode,
       tokenRequired: Boolean(TOKEN),
       host: HOST,

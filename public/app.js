@@ -255,6 +255,28 @@ function toast(text) {
 const uid = () =>
   (crypto.randomUUID && crypto.randomUUID()) || `m-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    ta.remove();
+    return ok;
+  }
+}
+
 function escapeHtml(s) {
   return String(s)
     .replace(/&/g, "&amp;")
@@ -357,8 +379,36 @@ function messageNode(m) {
     t.textContent = timeLabel(m.at);
     wrap.appendChild(t);
   }
+  if (!m.streaming) {
+    const actions = document.createElement("div");
+    actions.className = "msg-actions";
+    actions.innerHTML =
+      `<button type="button" data-act="copy">${escapeHtml(t("复制"))}</button>` +
+      (m.role === "assistant" ? `<button type="button" data-act="regen">${escapeHtml(t("重新生成"))}</button>` : "");
+    actions.querySelector('[data-act="copy"]').addEventListener("click", async () => {
+      await copyText(m.content);
+      toast(t("已复制"));
+    });
+    const regen = actions.querySelector('[data-act="regen"]');
+    if (regen) regen.addEventListener("click", () => regenerateFrom(m.id));
+    wrap.appendChild(actions);
+  }
   row.append(avatar, wrap);
   return row;
+}
+
+function regenerateFrom(assistantId) {
+  if (busyChat) return;
+  const idx = chat.findIndex((m) => m.id === assistantId);
+  if (idx < 0) return;
+  const prevUser = [...chat.slice(0, idx)].reverse().find((m) => m.role === "user");
+  if (!prevUser) return;
+  const userIdx = chat.findIndex((m) => m.id === prevUser.id);
+  const text = prevUser.content;
+  chat.splice(userIdx);
+  saveChat();
+  renderChat();
+  sendChat(text);
 }
 
 function bubbleFor(id) {
@@ -1282,10 +1332,9 @@ async function shareReplay() {
     box.classList.remove("hidden");
     box.innerHTML = `<input id="replayLinkInput" readonly value="${escapeHtml(link)}"><div class="actions"><span class="muted small">${escapeHtml(t("密钥在链接 # 后面，服务器只保存密文"))}</span><button class="btn small-btn primary" id="replayCopy" type="button">${escapeHtml(t("复制链接"))}</button></div>`;
     box.querySelector("#replayCopy").addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(link);
+      if (await copyText(link)) {
         toast(t("回放链接已复制"));
-      } catch {
+      } else {
         box.querySelector("#replayLinkInput").select();
         toast(t("请手动复制链接"));
       }
@@ -1440,7 +1489,19 @@ function renderSessions() {
     box.innerHTML = `<div class="hive-empty muted small">${escapeHtml(t("还没有历史会话"))}</div>`;
     return;
   }
-  const list = [...sessionsStore.list].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  const query = ($("#sessionSearch")?.value || "").trim().toLowerCase();
+  let list = [...sessionsStore.list].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  if (query) {
+    list = list.filter(
+      (s) =>
+        String(s.title || "").toLowerCase().includes(query) ||
+        s.messages.some((m) => String(m.content || "").toLowerCase().includes(query))
+    );
+  }
+  if (!list.length) {
+    box.innerHTML = `<div class="hive-empty muted small">${escapeHtml(t("没有匹配的会话"))}</div>`;
+    return;
+  }
   box.innerHTML = list
     .map((s) => {
       const on = s.id === sessionsStore.activeId;
@@ -1485,6 +1546,10 @@ function closeSessions() {
 }
 
 function switchSession(id) {
+  if (busyChat) {
+    toast(t("正在回复中，暂时不能切换会话"));
+    return;
+  }
   const s = sessionsStore.list.find((x) => x.id === id);
   if (!s) return;
   sessionsStore.activeId = s.id;
@@ -1496,6 +1561,10 @@ function switchSession(id) {
 }
 
 function newSession() {
+  if (busyChat) {
+    toast(t("正在回复中，暂时不能切换会话"));
+    return;
+  }
   const s = { id: newId(), title: t("新对话"), messages: [], updatedAt: new Date().toISOString() };
   sessionsStore.list.unshift(s);
   sessionsStore.activeId = s.id;
@@ -1726,6 +1795,7 @@ function bind() {
     if (e.target === $("#sessionsBackdrop")) closeSessions();
   });
   $("#sessionNew").addEventListener("click", newSession);
+  $("#sessionSearch").addEventListener("input", renderSessions);
   $("#backupExport").addEventListener("click", exportBackup);
   $("#backupImport").addEventListener("click", () => $("#backupFile").click());
   $("#backupFile").addEventListener("change", async (e) => {

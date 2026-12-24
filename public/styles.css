@@ -1125,3 +1125,41 @@ button { cursor: pointer; }
   color: var(--bg);
   font-weight: 600;
 }
+
+.sheet-search {
+  width: 100%;
+  padding: 10px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--bg-soft) 60%, transparent);
+  color: var(--text);
+  outline: none;
+  font-size: 13.5px;
+}
+.sheet-search:focus { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+
+.msg-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 5px;
+}
+.msg-row.user .msg-actions { justify-content: flex-end; }
+.msg-actions button {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  opacity: 0.72;
+}
+.msg-actions button:hover { opacity: 1; border-color: var(--line-strong); color: var(--text); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
