@@ -1,0 +1,159 @@
+<p align="center">
+  <img src="public/icons/particle.svg" width="96" alt="Particle-1">
+</p>
+
+<h1 align="center">Particle-1 Pocket</h1>
+
+<p align="center"><b>把 Particle-1 装进口袋。</b><br>
+一个可以安装到手机主屏的轻量 PWA 客户端 + 电脑端网关：手机随时和 Particle-1 对话、召唤蜂巢多席位协作、陪桌宠小伙伴发呆，或者远程加入电脑上同一个会话继续干。</p>
+
+<p align="center">
+  <a href="#快速开始">快速开始</a> ·
+  <a href="#它能做什么">它能做什么</a> ·
+  <a href="#目录结构">目录结构</a>
+</p>
+
+<p align="center">
+  <img src="docs/home.png" width="200" alt="首页">
+  <img src="docs/chat.png" width="200" alt="对话">
+  <img src="docs/hive.png" width="200" alt="蜂巢">
+  <img src="docs/companion.png" width="200" alt="伙伴">
+  <img src="docs/pc.png" width="200" alt="电脑会话">
+</p>
+
+---
+
+## 这是什么
+
+[Particle-1](https://capy.ai) 是 Particle AI 创造的编程助手。Particle-1 Pocket 是一个零依赖（Node 18+，没有 npm 依赖）的小项目，把它做成两种用法的口袋客户端：
+
+- **本机对话**：手机浏览器打开即可聊天，流式输出、代码块、会话记录全部存在本机。
+- **遥控电脑**：电脑上跑一个网关，手机通过局域网加入同一份会话；电脑终端用 `pocket.mjs` 一起看、一起说。
+
+```
+       手机 PWA ──┐
+                  ├─►  server.mjs（网关，共享一份会话）  ──►  模型（OpenAI 兼容 / 演示模式）
+   电脑终端 pocket ──┘
+```
+
+## 它能做什么
+
+| 模块 | 说明 |
+| --- | --- |
+| 本机对话 | 流式 SSE 输出、Markdown / 代码块渲染、**中途排队 / 立即插话 / 停止生成**、**语音输入**、**导出分享 Markdown**，历史存在浏览器本地 |
+| 多会话管理 | 顶部「会话记录」按钮：新建、切换、取消/重命名（通过浏览器 prompt）、删除；标题自动取首条消息，数据存在 `p1.sessions`（自动迁移旧版单会话记录） |
+| 朗读回复 | 设置里打开后，回复完成时用浏览器 SpeechSynthesis 按当前界面语言朗读（自动剥离代码块与 Markdown 标记），停止生成会立刻打断朗读 |
+| 备份与恢复 | 导出不含 API Key 的全量 JSON 备份（设置 / 会话 / 角色 / 伙伴记忆），可再导入恢复 |
+| Agent Hive 蜂巢 | 三个席位（主控 Particle-1 / 编码 Particle-Code / 侦察 Particle-Scout）放到蜂巢地图上：**分工协作**各出所长再由主控收束，或**独立思考**各答各的；每个席位独立流式输出，接模型后真正调用上游 |
+| Companion 伙伴 | 全屏星空房间里的桌宠「小粒」：会浮动、眨眼、被摸头会弹跳回应；聊天记忆（摸头次数、最近对话）只存在本机 |
+| 插件市场 | 5 个可装卸的技能包（代码审查 / 周报助手 / 翻译官 / 费曼老师 / 任务拆解），装上后自动叠加到对话与伙伴的系统提示词，对话页会显示已启用标记 |
+| MCP 服务器 | 管理本地 stdio MCP 服务器：增删、测试连接（走 `initialize → notifications/initialized → tools/list`），返回服务器信息和工具列表；自带一个示例服务器 `mcp/demo-server.mjs`（echo / add / now） |
+| Tavern 角色卡 | 兼容 SillyTavern v2 角色卡 JSON：导入 / 导出 / 新建角色，切换后角色设定会作为系统提示词、开场白自动进入对话；角色只存在本机 |
+| 分享卡片 | 用 Canvas 生成 720×960 的渐变分享卡片 PNG，优先调用系统分享，不支持就下载 |
+| 加密回放 | 对话用 AES-GCM 在浏览器本地加密后上传，链接为 `/replay.html#<id>.<key>`；密钥放在 URL fragment 里不会发给服务器，回放页在浏览器本地解密展示 |
+| 简单模式 | 设置里一键隐藏蜂巢和伙伴，只留对话 / 电脑 / 设置 |
+| 电脑遥控 | 一台电脑跑网关，手机输地址加入；所有设备的发言按顺序出现在同一份会话里，终端 `pocket.mjs` 也能一起看、一起说 |
+| 双频道 | **演示模式**开箱即用（本地脚本回复，界面和流式都是真的）；**OpenAI 兼容**接任意 `/chat/completions` 接口 |
+| 六种语言 | 简体中文 · English · 日本語 · 한국어 · Русский · Español，在设置顶部一键切换，静态界面与动态提示一起翻译 |
+| 可安装 PWA | 自带 manifest、192/512 PNG 图标与 Service Worker；设置里有「安装到主屏」按钮（支持自动安装时弹出系统提示，否则提示从浏览器菜单添加） |
+| 个性化 | 6 种强调色、深浅主题、系统提示词自定义、Particle 小人头像 |
+| 局域网配对 | 默认只监听 `127.0.0.1`；加 `--lan` 才开放局域网，并强制要求配对 token |
+
+## 快速开始
+
+要求：Node.js 18 及以上，无需 `npm install`。
+
+```bash
+cd particle-pocket
+npm start            # 网关启动在 http://127.0.0.1:4173
+```
+
+电脑浏览器打开 <http://127.0.0.1:4173> 就能开始对话。默认是演示模式。
+
+### 接入真正的模型
+
+点右上角模式标签进入设置，把「模型频道」切到 **OpenAI 兼容**，填入：
+
+- Base URL，例如 `https://api.deepseek.com/v1` 或 `https://api.openai.com/v1`
+- API Key（只存在这台设备的浏览器 localStorage 里，请求经本地网关转发）
+- 模型名，例如 `deepseek-chat`、`gpt-4o-mini`
+
+也可以直接改 `data/config.json`（启动后生成），字段：`mode`、`baseUrl`、`model`、`apiKey`、`system`。
+
+### 手机遥控电脑
+
+```bash
+npm run lan          # 监听 0.0.0.0，终端打印局域网地址 + 配对 token
+npm run pocket       # 另开一个终端，加入共享会话（可选）
+```
+
+手机和电脑在同一 Wi-Fi 下，用手机浏览器打开终端打印的 `http://<局域网 IP>:4173`，在「电脑」页填入地址和 token，点连接。之后任意设备发消息，另一端实时看到，回复也会同步保存。
+
+> `--lan` 会把网关暴露给局域网。只在可信网络里用；token 每次启动随机生成，也可以 `--token 你的口令` 固定。
+
+## 命令行参数
+
+```text
+node server.mjs [--port 4173] [--host 127.0.0.1] [--lan] [--token <口令>]
+
+node pocket.mjs [--url http://127.0.0.1:4173] [--token <口令>]
+```
+
+`pocket.mjs` 里输入 `/clear` 清空共享会话，`/quit` 退出。
+
+## 目录结构
+
+```text
+particle-pocket/
+├─ server.mjs              网关：静态站点、/api/chat、蜂巢、共享会话、MCP 测试与模型转发
+├─ pocket.mjs              电脑终端客户端，实时订阅并向共享会话发言
+├─ mcp/demo-server.mjs     示例 MCP 服务器（stdio JSON-RPC：echo / add / now）
+├─ public/
+│  ├─ index.html           应用外壳（对话 / 电脑 / 设置）
+│  ├─ styles.css           主题、强调色、移动端布局
+│  ├─ app.js               聊天、多会话、流式解析、共享会话、设置持久化
+│  ├─ i18n.js              六种语言的界面文案字典
+│  ├─ manifest.webmanifest PWA 安装声明
+│  ├─ sw.js                Service Worker 缓存
+│  ├─ replay.html          加密回放查看页（浏览器本地解密）
+│  └─ icons/               应用图标：particle.svg、icon-192.png、icon-512.png
+├─ data/                   运行时生成：config.json、session.json、replays.json
+└─ package.json
+```
+
+## 接口速览
+
+| 方法 | 路径 | 用途 |
+| --- | --- | --- |
+| `GET` | `/api/health` | 网关状态与当前模式 |
+| `GET` / `PUT` | `/api/config` | 读取 / 更新电脑端默认频道（Key 不会回传） |
+| `POST` | `/api/chat` | 单次对话，SSE 返回 `{delta}` / `{done}` / `{error}` |
+| `GET` | `/api/session` | 电脑共享会话全量消息 |
+| `POST` | `/api/session/chat` | 向共享会话发言并流式获得回复 |
+| `POST` | `/api/session/messages` | 直接追加一条消息（不触发回复） |
+| `GET` | `/api/session/events` | SSE 订阅：`message` / `clear` |
+| `DELETE` | `/api/session` | 清空共享会话 |
+| `GET` | `/api/hive/agents` | 蜂巢席位列表（id、名字、角色、职责） |
+| `POST` | `/api/hive/run` | 蜂巢执行任务，SSE 返回 `start` / `agent-start` / `delta` / `agent-done` / `done` / `error`；`mode` 为 `split` 或 `think` |
+| `GET` / `PUT` | `/api/mcp` | 读取 / 保存本地 MCP 服务器配置（存在 `data/config.json`） |
+| `POST` | `/api/mcp/test` | 启动一个 stdio MCP 服务器并返回 `initialize` 与 `tools/list` 结果 |
+| `POST` | `/api/replay` | 上传加密后的回放密文 `{ iv, ciphertext }`，返回回放 id（最多保留最近 80 份） |
+| `GET` | `/api/replay/<id>` | 读取回放密文（供 `replay.html` 本地解密） |
+
+开启 `--lan` 后，所有 `/api/*` 请求都需要 `Authorization: Bearer <token>` 或 `?token=<token>`。
+
+## 还没做的部分
+
+以下内容在这台机器上没法直接落地，所以先如实说明：
+
+- **原生安装包**：目前是 PWA，可安装到主屏但没有 APK / IPA；要打原生包需要 Flutter / Android SDK / Xcode 等工具链。
+- **Live2D 与好友 Porch**：桌宠目前是 CSS/SVG 动画的「小粒」；Live2D 模型与跨设备明信片交换需要外部素材和账号体系。
+- 模型输出（演示模式）仍是中文脚本回复；界面文案本身已支持六种语言。
+
+## 说明
+
+- 本项目是独立实现的口袋客户端，与第三方项目无关联。
+- API Key 只保存在你的浏览器本地；网关转发后即丢弃，不会写入 `data/`。
+- MCP 测试会在本机拉起你填写的命令（8 秒超时后自动结束），只填你信任的服务器；示例服务器在 `mcp/demo-server.mjs`，可在设置里点「填入示例」后添加并测试。
+- 加密回放：服务器只保存密文，解密用的密钥只在链接 `#` 之后，请把完整链接发给对方；拿到链接的人就能解密，回放内容会保留在 `data/replays.json` 里直到被新回放挤出或手动删除。
+- 演示模式的回复来自本地脚本，不代表真实模型能力；接上模型频道后才走你的接口。

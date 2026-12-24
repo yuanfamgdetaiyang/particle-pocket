@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-accent="violet">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+  <meta name="theme-color" content="#0b0d14">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Particle-1">
+  <title>Particle-1 · 口袋版</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/particle.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="aura" aria-hidden="true"></div>
+
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 64 64"><defs><linearGradient id="bm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs><ellipse cx="32" cy="32" rx="24" ry="10" fill="none" stroke="url(#bm)" stroke-width="2.5" transform="rotate(-24 32 32)"/><circle cx="32" cy="32" r="9" fill="url(#bm)"/><circle cx="49" cy="23" r="2.6" fill="#f5d0fe"/><circle cx="14" cy="42" r="2" fill="#67e8f9"/></svg>
+        </span>
+        <div class="brand-text">
+          <strong>Particle-1</strong>
+          <span data-i18n="口袋版 · pocket">口袋版 · pocket</span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="sessionsBtn" type="button" title="会话记录" aria-label="会话记录" data-i18n-title="会话记录" data-i18n-aria="会话记录">
+          <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+        <button class="icon-btn" id="shareBtn" type="button" title="导出或分享对话" aria-label="导出或分享对话" data-i18n-title="导出或分享对话" data-i18n-aria="导出或分享对话">
+          <svg viewBox="0 0 24 24"><path d="M12 15V3m0 0L8 7m4-4l4 4M5 13v6a2 2 0 002 2h10a2 2 0 002-2v-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="pill" id="modePill" type="button" title="切换对话频道">
+          <span class="dot"></span><span id="modePillText">演示模式</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="main">
+      <!-- 对话 -->
+      <section class="view" id="view-chat">
+        <div class="messages" id="chatMessages"></div>
+        <div class="composer">
+          <div class="chips char-row">
+            <button type="button" class="char-chip" id="characterChip">🎭 Particle-1</button>
+          </div>
+          <div class="chips plugin-chips hidden" id="pluginChips"></div>
+          <div class="chips" id="quickChips">
+            <button type="button" data-say="你是谁？介绍一下你自己" data-i18n="你是谁">你是谁</button>
+            <button type="button" data-say="帮我写一段示例代码" data-i18n="写段代码">写段代码</button>
+            <button type="button" data-say="今天可以让你帮我做什么？" data-i18n="能做什么">能做什么</button>
+          </div>
+          <div class="queue-bar hidden" id="queueBar"></div>
+          <form class="composer-box" id="chatForm">
+            <button class="ghost-btn" id="micBtn" type="button" aria-label="语音输入" title="语音输入" data-i18n-aria="语音输入" data-i18n-title="语音输入">
+              <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 11a7 7 0 0014 0M12 18v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </button>
+            <textarea id="chatInput" rows="1" placeholder="和 Particle-1 说点什么…" autocomplete="off" data-i18n-placeholder="和 Particle-1 说点什么…"></textarea>
+            <button class="send" type="submit" id="chatSend" aria-label="发送" data-i18n-aria="发送">
+              <svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-6-7-2z" fill="currentColor"/></svg>
+            </button>
+            <button class="send stop hidden" id="stopBtn" type="button" aria-label="停止生成">
+              <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></svg>
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- 蜂巢 -->
+      <section class="view hidden" id="view-hive">
+        <div class="pc-head">
+          <div>
+            <h2>Agent Hive</h2>
+            <p class="muted" data-i18n="三个席位各司其职，没有固定老大：要么分工协作，要么各想各的。">三个席位各司其职，没有固定老大：要么分工协作，要么各想各的。</p>
+          </div>
+        </div>
+
+        <div class="hive-map" id="hiveMap">
+          <div class="hex" data-agent="coder">
+            <span class="hex-role" data-i18n="编码">编码</span>
+            <strong>Particle-Code</strong>
+            <em data-status>待命</em>
+          </div>
+          <div class="hex main" data-agent="lead">
+            <span class="hex-role" data-i18n="主控">主控</span>
+            <strong>Particle-1</strong>
+            <em data-status>待命</em>
+          </div>
+          <div class="hex" data-agent="scout">
+            <span class="hex-role" data-i18n="侦察">侦察</span>
+            <strong>Particle-Scout</strong>
+            <em data-status>待命</em>
+          </div>
+        </div>
+
+        <div class="hive-controls">
+          <div class="segmented" id="hiveMode">
+            <button type="button" data-hive-mode="split" class="active" data-i18n="分工协作">分工协作</button>
+            <button type="button" data-hive-mode="think" data-i18n="独立思考">独立思考</button>
+          </div>
+          <button class="btn small-btn" id="hiveClear" type="button" data-i18n="清空看板">清空看板</button>
+        </div>
+
+        <div class="hive-board" id="hiveBoard">
+          <div class="hive-empty muted small" data-i18n="发一个任务，蜂巢会把每个席位的产出贴在这里。">发一个任务，蜂巢会把每个席位的产出贴在这里。</div>
+        </div>
+
+        <div class="composer">
+          <form class="composer-box" id="hiveForm">
+            <textarea id="hiveInput" rows="1" placeholder="给蜂巢派个任务…" autocomplete="off" data-i18n-placeholder="给蜂巢派个任务…"></textarea>
+            <button class="send" type="submit" id="hiveSend" aria-label="派发任务">
+              <svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-6-7-2z" fill="currentColor"/></svg>
+            </button>
+            <button class="send stop hidden" id="hiveStop" type="button" aria-label="停止蜂巢">
+              <svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5" fill="currentColor"/></svg>
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- 伙伴 -->
+      <section class="view hidden" id="view-companion">
+        <div class="companion-room">
+          <div class="stars" aria-hidden="true"></div>
+          <div class="companion-bubble" id="companionBubble">我在这儿呢。想聊天，还是只想发会儿呆？</div>
+          <div class="companion-stage">
+            <div class="pet" id="pet" role="button" tabindex="0" aria-label="摸摸头">
+              <div class="pet-halo"></div>
+              <div class="pet-orbit o1"><i></i></div>
+              <div class="pet-orbit o2"><i></i></div>
+              <div class="pet-core">
+                <div class="pet-eyes"><span></span><span></span></div>
+                <div class="pet-mouth"></div>
+              </div>
+            </div>
+            <div class="pet-shadow"></div>
+          </div>
+          <div class="companion-meta">
+            <strong>小粒</strong>
+            <span class="muted small" data-i18n="Particle-1 的桌宠伙伴 · 记忆只存在这台设备上">Particle-1 的桌宠伙伴 · 记忆只存在这台设备上</span>
+          </div>
+          <div class="companion-actions">
+            <button class="btn" id="petPat" type="button" data-i18n="摸摸头">摸摸头</button>
+            <button class="btn" id="petMemoryBtn" type="button" data-i18n="它记得什么">它记得什么</button>
+          </div>
+          <form class="composer-box companion-input" id="companionForm">
+            <textarea id="companionInput" rows="1" placeholder="和小粒说点什么…" autocomplete="off" data-i18n-placeholder="和小粒说点什么…"></textarea>
+            <button class="send" type="submit" id="companionSend" aria-label="和小粒说话">
+              <svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-6-7-2z" fill="currentColor"/></svg>
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- 电脑 -->
+      <section class="view hidden" id="view-pc">
+        <div class="pc-head">
+          <div>
+            <h2 data-i18n="电脑上的会话">电脑上的会话</h2>
+            <p class="muted" data-i18n="手机和电脑共用同一个 Particle-1 会话，谁发的都在这里。">手机和电脑共用同一个 Particle-1 会话，谁发的都在这里。</p>
+          </div>
+          <span class="status-pill" id="pcStatus"><span class="dot"></span><span id="pcStatusText">未连接</span></span>
+        </div>
+
+        <div class="pc-pair card">
+          <h3 data-i18n="连接电脑网关">连接电脑网关</h3>
+          <div class="field-row">
+            <input id="pcGateway" type="url" placeholder="http://192.168.1.10:4173" spellcheck="false">
+            <button class="btn" id="pcConnect" type="button" data-i18n="连接">连接</button>
+          </div>
+          <input id="pcToken" type="text" placeholder="配对 token（仅 --lan 模式需要）" spellcheck="false" data-i18n-placeholder="配对 token（仅 --lan 模式需要）">
+          <p class="muted small" data-i18n-html="在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。">在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。</p>
+        </div>
+
+        <div class="messages remote-feed" id="remoteMessages"></div>
+
+        <div class="composer">
+          <form class="composer-box" id="remoteForm">
+            <textarea id="remoteInput" rows="1" placeholder="把这句话发到电脑上的会话…" autocomplete="off" data-i18n-placeholder="把这句话发到电脑上的会话…"></textarea>
+            <button class="send" type="submit" aria-label="发送到电脑">
+              <svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-6-7-2z" fill="currentColor"/></svg>
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- 设置 -->
+      <section class="view hidden" id="view-settings">
+        <div class="card">
+          <h3 data-i18n="语言">语言</h3>
+          <div class="lang-grid" id="langGrid"></div>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="模型频道">模型频道</h3>
+          <p class="muted small" data-i18n="演示模式用本机脚本回复；OpenAI 兼容模式会把消息发到你填的接口。">演示模式用本机脚本回复；OpenAI 兼容模式会把消息发到你填的接口。</p>
+          <div class="segmented" id="modeSwitch">
+            <button type="button" data-mode="demo" data-i18n="演示模式">演示模式</button>
+            <button type="button" data-mode="openai" data-i18n="OpenAI 兼容">OpenAI 兼容</button>
+          </div>
+          <label class="field">
+            <span>Base URL</span>
+            <input id="cfgBaseUrl" type="url" placeholder="https://api.deepseek.com/v1" spellcheck="false">
+          </label>
+          <label class="field">
+            <span>API Key</span>
+            <input id="cfgApiKey" type="password" placeholder="sk-…（只保存在这台设备的浏览器里）" spellcheck="false" autocomplete="off">
+          </label>
+          <label class="field">
+            <span data-i18n="模型">模型</span>
+            <input id="cfgModel" type="text" placeholder="deepseek-chat" spellcheck="false">
+          </label>
+          <label class="field">
+            <span data-i18n="系统提示词">系统提示词</span>
+            <textarea id="cfgSystem" rows="3" placeholder="留空则使用默认的 Particle-1 人设" data-i18n-placeholder="留空则使用默认的 Particle-1 人设"></textarea>
+          </label>
+          <div class="actions">
+            <button class="btn primary" id="cfgSave" type="button" data-i18n="保存设置">保存设置</button>
+            <span class="muted small" id="cfgSaved"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="插件市场">插件市场</h3>
+          <p class="muted small" data-i18n="装上的插件会叠加到对话的系统提示词里，随时可以卸下。">装上的插件会叠加到对话的系统提示词里，随时可以卸下。</p>
+          <div class="plugin-grid" id="pluginGrid"></div>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="MCP 服务器">MCP 服务器</h3>
+          <p class="muted small" data-i18n="接入本地 stdio MCP 服务器，测试连接并发现它提供的工具。">接入本地 stdio MCP 服务器，测试连接并发现它提供的工具。</p>
+          <div class="mcp-list" id="mcpList"></div>
+          <div class="mcp-form">
+            <input id="mcpName" type="text" placeholder="名称，例如 demo" spellcheck="false" data-i18n-placeholder="名称，例如 demo">
+            <input id="mcpCommand" type="text" placeholder="命令，例如 node" spellcheck="false" data-i18n-placeholder="命令，例如 node">
+            <input id="mcpArgs" type="text" placeholder="参数，例如 mcp/demo-server.mjs（空格分隔）" spellcheck="false" data-i18n-placeholder="参数，例如 mcp/demo-server.mjs（空格分隔）">
+            <div class="actions wrap">
+              <button class="btn primary small-btn" id="mcpAdd" type="button" data-i18n="添加服务器">添加服务器</button>
+              <button class="btn small-btn" id="mcpDemo" type="button" data-i18n="填入示例">填入示例</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="外观">外观</h3>
+          <div class="row-between">
+            <span class="muted small" data-i18n="强调色">强调色</span>
+            <div class="swatches" id="accentSwatches">
+              <button type="button" data-accent="violet" style="--c:#8b7cff" aria-label="紫"></button>
+              <button type="button" data-accent="cyan" style="--c:#22d3ee" aria-label="青"></button>
+              <button type="button" data-accent="mint" style="--c:#34d399" aria-label="薄荷"></button>
+              <button type="button" data-accent="amber" style="--c:#fbbf24" aria-label="琥珀"></button>
+              <button type="button" data-accent="rose" style="--c:#fb7185" aria-label="玫红"></button>
+              <button type="button" data-accent="blue" style="--c:#60a5fa" aria-label="蓝"></button>
+            </div>
+          </div>
+          <div class="row-between">
+            <span class="muted small" data-i18n="主题">主题</span>
+            <div class="segmented small" id="themeSwitch">
+              <button type="button" data-theme="dark" data-i18n="深色">深色</button>
+              <button type="button" data-theme="light" data-i18n="浅色">浅色</button>
+            </div>
+          </div>
+          <div class="row-between">
+            <span class="col-label"><span class="muted small" data-i18n="简单模式">简单模式</span><span class="muted small" data-i18n="隐藏蜂巢和伙伴">隐藏蜂巢和伙伴</span></span>
+            <button class="switch" id="simpleSwitch" type="button" role="switch" aria-checked="false"><i></i></button>
+          </div>
+          <div class="row-between">
+            <span class="muted small" data-i18n="朗读回复">朗读回复</span>
+            <button class="switch" id="ttsSwitch" type="button" role="switch" aria-checked="false"><i></i></button>
+          </div>
+          <div class="row-between">
+            <span class="muted small" data-i18n="安装到主屏">安装到主屏</span>
+            <button class="btn small-btn" id="installBtn" type="button" data-i18n="安装到主屏">安装到主屏</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="数据">数据</h3>
+          <div class="actions wrap">
+            <button class="btn" id="shareCard" type="button" data-i18n="生成分享卡片">生成分享卡片</button>
+            <button class="btn" id="shareReplay" type="button" data-i18n="生成加密回放">生成加密回放</button>
+            <button class="btn" id="backupExport" type="button" data-i18n="导出备份">导出备份</button>
+            <button class="btn" id="backupImport" type="button" data-i18n="导入备份">导入备份</button>
+            <input type="file" id="backupFile" accept=".json,application/json" class="hidden">
+            <button class="btn" id="clearChat" type="button" data-i18n="清空本机对话">清空本机对话</button>
+            <button class="btn danger" id="clearRemote" type="button" data-i18n="清空电脑共享会话">清空电脑共享会话</button>
+          </div>
+          <div class="replay-result hidden" id="replayResult"></div>
+        </div>
+
+        <p class="footer-note"><span data-i18n="Particle-1 · 由 Particle AI 创造 ·">Particle-1 · 由 Particle AI 创造 ·</span> <span id="appVersion">v0.6.0</span></p>
+      </section>
+    </main>
+
+    <nav class="tabbar" aria-label="主导航">
+      <button type="button" class="tab active" data-tab="chat">
+        <svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4V5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+        <span data-i18n="对话">对话</span>
+      </button>
+      <button type="button" class="tab" data-tab="hive">
+        <svg viewBox="0 0 24 24"><path d="M12 2.5l7 4v8l-7 4-7-4v-8l7-4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="10" r="2" fill="currentColor"/><path d="M12 12v5M8 8l4 2 4-2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span data-i18n="蜂巢">蜂巢</span>
+      </button>
+      <button type="button" class="tab" data-tab="companion">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="1.8"/><ellipse cx="12" cy="12" rx="10" ry="4" fill="none" stroke="currentColor" stroke-width="1.4" transform="rotate(-25 12 12)"/><circle cx="19" cy="8" r="1.3" fill="currentColor"/></svg>
+        <span data-i18n="伙伴">伙伴</span>
+      </button>
+      <button type="button" class="tab" data-tab="pc">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 20h8M12 16v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span data-i18n="电脑">电脑</span>
+      </button>
+      <button type="button" class="tab" data-tab="settings">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span data-i18n="设置">设置</span>
+      </button>
+    </nav>
+  </div>
+
+  <div class="sheet-backdrop hidden" id="sheetBackdrop">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <div class="sheet-head">
+        <strong id="sheetTitle" data-i18n="Tavern 角色卡">Tavern 角色卡</strong>
+        <button class="icon-btn" id="sheetClose" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div class="char-list" id="charList"></div>
+        <div class="actions wrap">
+          <button class="btn small-btn" id="charNew" type="button" data-i18n="新建角色">新建角色</button>
+          <button class="btn small-btn" id="charImportBtn" type="button" data-i18n="导入 JSON">导入 JSON</button>
+          <input type="file" id="charImportFile" accept=".json,application/json" class="hidden">
+        </div>
+        <div class="char-form hidden" id="charForm">
+          <input id="charName" type="text" placeholder="名字" spellcheck="false" data-i18n-placeholder="名字">
+          <input id="charEmoji" type="text" placeholder="头像 emoji，例如 🌙" spellcheck="false" data-i18n-placeholder="头像 emoji，例如 🌙">
+          <textarea id="charDesc" rows="2" placeholder="角色描述 / 设定" data-i18n-placeholder="角色描述 / 设定"></textarea>
+          <textarea id="charPersonality" rows="2" placeholder="性格（可选）" data-i18n-placeholder="性格（可选）"></textarea>
+          <textarea id="charFirst" rows="2" placeholder="开场白（可选）" data-i18n-placeholder="开场白（可选）"></textarea>
+          <div class="actions">
+            <button class="btn primary small-btn" id="charSave" type="button" data-i18n="保存角色">保存角色</button>
+            <button class="btn small-btn" id="charCancel" type="button" data-i18n="取消">取消</button>
+          </div>
+        </div>
+        <p class="muted small" data-i18n="兼容 SillyTavern v2 角色卡 JSON（name / description / personality / scenario / first_mes），角色只保存在本机。">兼容 SillyTavern v2 角色卡 JSON（name / description / personality / scenario / first_mes），角色只保存在本机。</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="sheet-backdrop hidden" id="sessionsBackdrop">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sessionsTitle">
+      <div class="sheet-head">
+        <strong id="sessionsTitle" data-i18n="会话记录">会话记录</strong>
+        <button class="icon-btn" id="sessionsClose" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div class="actions wrap">
+          <button class="btn primary small-btn" id="sessionNew" type="button" data-i18n="新建对话">新建对话</button>
+        </div>
+        <div class="char-list" id="sessionList"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

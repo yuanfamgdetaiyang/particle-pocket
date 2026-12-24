@@ -1,0 +1,2020 @@
+import { LANGS, DICT, EXTRA } from "./i18n.js";
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => [...document.querySelectorAll(sel)];
+
+const DEFAULTS = {
+  mode: "demo",
+  baseUrl: "https://api.deepseek.com/v1",
+  model: "deepseek-chat",
+  apiKey: "",
+  system: "",
+  accent: "violet",
+  theme: "dark",
+  gateway: "",
+  token: "",
+  plugins: [],
+  simple: false,
+  characterId: "",
+  lang: "zh",
+  tts: false,
+};
+
+function t(key, ...args) {
+  const dict = { ...(DICT[settings.lang] || {}), ...(EXTRA[settings.lang] || {}) };
+  let s = dict[key] ?? key;
+  args.forEach((arg, i) => {
+    s = s.replaceAll(`{${i}}`, arg);
+  });
+  return s;
+}
+
+function applyI18n() {
+  document.documentElement.lang = settings.lang === "zh" ? "zh-CN" : settings.lang;
+  $$("[data-i18n]").forEach((el) => {
+    el.textContent = t(el.dataset.i18n);
+  });
+  $$("[data-i18n-html]").forEach((el) => {
+    el.innerHTML = t(el.dataset.i18nHtml);
+  });
+  $$("[data-i18n-placeholder]").forEach((el) => {
+    el.placeholder = t(el.dataset.i18nPlaceholder);
+  });
+  $$("[data-i18n-title]").forEach((el) => {
+    el.title = t(el.dataset.i18nTitle);
+  });
+  $$("[data-i18n-aria]").forEach((el) => {
+    el.setAttribute("aria-label", t(el.dataset.i18nAria));
+  });
+}
+
+function renderLangGrid() {
+  const grid = $("#langGrid");
+  if (!grid) return;
+  grid.innerHTML = LANGS.map(
+    (l) => `<button type="button" class="lang-chip ${settings.lang === l.id ? "active" : ""}" data-lang="${l.id}">${l.name}</button>`
+  ).join("");
+  grid.querySelectorAll("[data-lang]").forEach((b) =>
+    b.addEventListener("click", () => {
+      settings.lang = b.dataset.lang;
+      saveSettings();
+      applyI18n();
+      renderLangGrid();
+      refreshDynamicUI();
+    })
+  );
+}
+
+const DEFAULT_SYSTEM =
+  "你是 Particle-1，由 Particle AI 创造的编程助手。你直接、可靠、简洁，先给结论，再给关键原因，不编造自己没有验证过的事。";
+
+const PLUGINS = [
+  { id: "review", icon: "🔍", name: "代码审查", desc: "按严重级别挑毛病，附具体修改建议", prompt: "回答时切换为严格的代码审查模式：按严重级别（高/中/低）列出问题，每条给出具体修改建议。" },
+  { id: "weekly", icon: "🗓️", name: "周报助手", desc: "把零散进展整理成结构化周报", prompt: "回答时把用户给的零散内容整理成结构化周报：本周进展 / 下周计划 / 风险与需要的支持。" },
+  { id: "translator", icon: "🌐", name: "翻译官", desc: "中英互译，保留语气与专有名词", prompt: "回答时作为翻译官：中文和英文互译，保留原文语气和专有名词，只输出译文。" },
+  { id: "feynman", icon: "🎓", name: "费曼老师", desc: "用最白话的类比把概念讲明白", prompt: "回答时用费曼学习法：先用一个生活类比讲清楚，再给不超过五句话的要点。" },
+  { id: "planner", icon: "🧩", name: "任务拆解", desc: "把大任务拆成可执行的小步骤", prompt: "回答时先把任务拆成 3-6 个可执行步骤，并标出第一步的最小行动。" },
+];
+
+const STORE_KEY = "p1.settings";
+const CHAT_KEY = "p1.chat";
+const SESSIONS_KEY = "p1.sessions";
+
+let settings = loadSettings();
+let sessionsStore = loadSessionsStore();
+let chat = activeSessionMessages();
+
+function newId() {
+  return (crypto.randomUUID && crypto.randomUUID()) || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function loadSessionsStore() {
+  try {
+    const data = JSON.parse(localStorage.getItem(SESSIONS_KEY) || "null");
+    if (data && Array.isArray(data.list) && data.list.length) {
+      for (const s of data.list) if (!Array.isArray(s.messages)) s.messages = [];
+      return data;
+    }
+  } catch {
+    // 回退到旧版单会话数据
+  }
+  let legacy = [];
+  try {
+    legacy = JSON.parse(localStorage.getItem(CHAT_KEY) || "[]");
+  } catch {
+    legacy = [];
+  }
+  const first = {
+    id: newId(),
+    title: "新对话",
+    messages: Array.isArray(legacy) ? legacy.slice(-80) : [],
+    updatedAt: new Date().toISOString(),
+  };
+  const store = { activeId: first.id, list: [first] };
+  localStorage.setItem(SESSIONS_KEY, JSON.stringify(store));
+  return store;
+}
+
+function activeSessionRecord() {
+  let s = sessionsStore.list.find((x) => x.id === sessionsStore.activeId);
+  if (!s) {
+    s = sessionsStore.list[0];
+    sessionsStore.activeId = s.id;
+  }
+  return s;
+}
+
+function activeSessionMessages() {
+  return activeSessionRecord().messages;
+}
+let remote = [];
+let remoteIds = new Map();
+let remoteTemp = null;
+let remoteSource = null;
+let remoteStatus = "offline";
+let busyChat = false;
+let busyRemote = false;
+let currentChatAbort = null;
+let chatQueue = [];
+let flushNext = null;
+
+let hiveMode = "split";
+let hiveRunning = false;
+let hiveAbort = null;
+let hiveEntries = [];
+const AGENT_META = {
+  lead: { name: "Particle-1", role: "主控" },
+  coder: { name: "Particle-Code", role: "编码" },
+  scout: { name: "Particle-Scout", role: "侦察" },
+};
+
+const COMPANION_KEY = "p1.companion";
+let companion = loadCompanion();
+let companionBusy = false;
+let companionTimer = null;
+const PAT_LINES = [
+  "嘿嘿，再摸一下。",
+  "被摸头了，能量 +1。",
+  "我记着呢，今天你来找过我。",
+  "今天也一起把难事拆小一点吧。",
+  "呼噜呼噜……啊，我没睡着。",
+];
+
+function loadCompanion() {
+  try {
+    const data = JSON.parse(localStorage.getItem(COMPANION_KEY) || "{}");
+    return {
+      chats: Array.isArray(data.chats) ? data.chats : [],
+      pats: Number(data.pats) || 0,
+      lastTalk: data.lastTalk || null,
+    };
+  } catch {
+    return { chats: [], pats: 0, lastTalk: null };
+  }
+}
+function saveCompanion() {
+  localStorage.setItem(
+    COMPANION_KEY,
+    JSON.stringify({ ...companion, chats: companion.chats.slice(-12) })
+  );
+}
+
+function loadSettings() {
+  try {
+    const merged = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(STORE_KEY) || "{}") };
+    if (!Array.isArray(merged.plugins)) merged.plugins = [];
+    return merged;
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+function saveSettings() {
+  localStorage.setItem(STORE_KEY, JSON.stringify(settings));
+}
+function saveChat() {
+  const s = activeSessionRecord();
+  s.messages = chat.slice(-80);
+  s.updatedAt = new Date().toISOString();
+  const firstUser = s.messages.find((m) => m.role === "user");
+  if (firstUser && (!s.title || s.title === "新对话" || s.title === t("新对话"))) {
+    s.title = firstUser.content.replace(/\s+/g, " ").trim().slice(0, 18) || t("新对话");
+  }
+  sessionsStore.activeId = s.id;
+  localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessionsStore));
+}
+
+const CHARACTERS_KEY = "p1.characters";
+let characters = loadCharacters();
+
+function loadCharacters() {
+  try {
+    const list = JSON.parse(localStorage.getItem(CHARACTERS_KEY) || "[]");
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+function saveCharacters() {
+  localStorage.setItem(CHARACTERS_KEY, JSON.stringify(characters));
+}
+function activeCharacter() {
+  return characters.find((c) => c.id === settings.characterId) || null;
+}
+function characterSystem() {
+  const c = activeCharacter();
+  if (!c) return null;
+  const parts = [`你是「${c.name}」。${c.description || ""}`.trim()];
+  if (c.personality) parts.push(`性格：${c.personality}`);
+  if (c.scenario) parts.push(`场景：${c.scenario}`);
+  if (c.mesExample) parts.push(`对话风格示例：\n${c.mesExample}`);
+  return parts.join("\n");
+}
+
+function effectiveSystem() {
+  const base = characterSystem() || settings.system || DEFAULT_SYSTEM;
+  const extras = PLUGINS.filter((p) => settings.plugins.includes(p.id)).map((p) => p.prompt);
+  return [base, ...extras].join("\n\n");
+}
+
+function applyTheme() {
+  document.documentElement.dataset.theme = settings.theme;
+  document.documentElement.dataset.accent = settings.accent;
+  const meta = $('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", settings.theme === "light" ? "#f4f5fb" : "#0b0d14");
+}
+
+const toastTimer = { id: null };
+function toast(text) {
+  const el = $("#toast");
+  el.textContent = text;
+  el.classList.add("show");
+  clearTimeout(toastTimer.id);
+  toastTimer.id = setTimeout(() => el.classList.remove("show"), 1800);
+}
+
+const uid = () =>
+  (crypto.randomUUID && crypto.randomUUID()) || `m-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function renderMarkdown(text) {
+  const parts = String(text ?? "").split("```");
+  let html = "";
+  parts.forEach((part, i) => {
+    if (i % 2 === 1) {
+      const nl = part.indexOf("\n");
+      const code = nl >= 0 ? part.slice(nl + 1) : part;
+      html += `<pre><code>${escapeHtml(code.replace(/\n$/, ""))}</code></pre>`;
+      return;
+    }
+    let s = escapeHtml(part);
+    s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    s = s.replace(/^[-•] (.+)$/gm, "· $1");
+    s = s.replace(/\n/g, "<br>");
+    html += s;
+  });
+  return html;
+}
+
+function timeLabel(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+}
+
+/* ───────────── 对话视图 ───────────── */
+
+function welcomeHtml() {
+  return `
+  <div class="hero">
+    <div class="orb" aria-hidden="true">
+      <svg viewBox="0 0 64 64"><defs><linearGradient id="hm2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs><ellipse cx="32" cy="32" rx="25" ry="10" fill="none" stroke="url(#hm2)" stroke-width="2.4" transform="rotate(-24 32 32)"/><ellipse cx="32" cy="32" rx="22" ry="8" fill="none" stroke="url(#hm2)" stroke-width="1.6" opacity="0.5" transform="rotate(38 32 32)"/><circle cx="32" cy="32" r="9" fill="url(#hm2)"/><circle cx="32" cy="32" r="3.4" fill="#fff" opacity="0.9"/><circle cx="51" cy="23" r="2.6" fill="#f5d0fe"/><circle cx="12" cy="41" r="2" fill="#67e8f9"/></svg>
+    </div>
+    <h1>${escapeHtml(t("把 Particle-1 装进口袋"))}</h1>
+    <p>${escapeHtml(t("手机本机对话，或者连着电脑上的同一个会话继续干。"))}</p>
+    <div class="cards">
+      <article>
+        <span class="ico"><svg viewBox="0 0 24 24"><path d="M5 4h14v13H8l-3 3V4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>
+        <h3>${escapeHtml(t("本机对话"))}</h3>
+        <p>${escapeHtml(t("流式回复、代码块、会话记录都存在这台设备上。"))}</p>
+      </article>
+      <article>
+        <span class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 20h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+        <h3>${escapeHtml(t("遥控电脑"))}</h3>
+        <p>${escapeHtml(t("电脑跑一个网关，手机随时加入同一个 Particle-1 会话。"))}</p>
+      </article>
+      <article>
+        <span class="ico"><svg viewBox="0 0 24 24"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z" fill="currentColor"/></svg></span>
+        <h3>${escapeHtml(t("自带频道"))}</h3>
+        <p>${escapeHtml(t("演示模式开箱即用，也能接任意 OpenAI 兼容接口。"))}</p>
+      </article>
+    </div>
+  </div>`;
+}
+
+function renderChat() {
+  const box = $("#chatMessages");
+  if (!chat.length) {
+    box.innerHTML = welcomeHtml();
+    return;
+  }
+  box.innerHTML = "";
+  for (const m of chat) box.appendChild(messageNode(m));
+  scrollChat();
+}
+
+function messageNode(m) {
+  const row = document.createElement("div");
+  row.className = `msg-row ${m.role}`;
+  row.dataset.id = m.id || "";
+  const avatar = document.createElement("div");
+  avatar.className = "avatar";
+  if (m.role === "user") {
+    avatar.textContent = t("你");
+  } else {
+    avatar.innerHTML =
+      '<svg viewBox="0 0 32 32" width="20" height="20" aria-hidden="true"><ellipse cx="16" cy="16" rx="13" ry="5.5" fill="none" stroke="currentColor" stroke-width="1.4" opacity="0.6" transform="rotate(-24 16 16)"/><circle cx="16" cy="16" r="6.5" fill="currentColor"/><circle cx="13.6" cy="14.8" r="1.1" fill="#0c1020"/><circle cx="18.4" cy="14.8" r="1.1" fill="#0c1020"/></svg>';
+    avatar.classList.add("assistant-avatar");
+  }
+  const wrap = document.createElement("div");
+  wrap.className = "msg-wrap";
+  const bubble = document.createElement("div");
+  bubble.className = "bubble" + (m.streaming ? " streaming" : "");
+  bubble.innerHTML = renderMarkdown(m.content);
+  wrap.appendChild(bubble);
+  if (m.at) {
+    const t = document.createElement("div");
+    t.className = "msg-time";
+    t.textContent = timeLabel(m.at);
+    wrap.appendChild(t);
+  }
+  row.append(avatar, wrap);
+  return row;
+}
+
+function bubbleFor(id) {
+  const row = [...$("#chatMessages").querySelectorAll(".msg-row")].find((r) => r.dataset.id === id);
+  return row ? row.querySelector(".bubble") : null;
+}
+
+function scrollChat() {
+  const box = $("#chatMessages");
+  box.scrollTop = box.scrollHeight;
+}
+
+function autoGrow(el) {
+  el.style.height = "auto";
+  el.style.height = Math.min(el.scrollHeight, 140) + "px";
+}
+
+async function* readSse(response) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let idx;
+    while ((idx = buffer.indexOf("\n\n")) >= 0) {
+      const chunk = buffer.slice(0, idx);
+      buffer = buffer.slice(idx + 2);
+      const line = chunk.split("\n").find((l) => l.startsWith("data:"));
+      if (!line) continue;
+      try {
+        yield JSON.parse(line.slice(5).trim());
+      } catch {
+        // 忽略非 JSON 帧
+      }
+    }
+  }
+}
+
+async function* localDemo(text) {
+  const reply = `收到：「${text.slice(0, 100)}」\n\n现在我连不上本机网关，所以这是浏览器里的离线演示回复。运行 \`npm start\` 后刷新页面，就能用完整的流式会话和电脑联动。`;
+  for (let i = 0; i < reply.length; i += 4) {
+    yield reply.slice(i, i + 4);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+function renderQueue() {
+  const bar = $("#queueBar");
+  if (!chatQueue.length) {
+    bar.classList.add("hidden");
+    bar.innerHTML = "";
+    return;
+  }
+  bar.classList.remove("hidden");
+  bar.innerHTML =
+    `<span>${escapeHtml(t("排队中："))}</span>` +
+    chatQueue
+      .map(
+        (item, i) =>
+          `<span class="queue-chip"><span>${escapeHtml(item)}</span><button type="button" data-queue-remove="${i}" aria-label="×">×</button></span>`
+      )
+      .join("") +
+    `<button class="btn small-btn" id="queueFlush" type="button">${escapeHtml(t("立即插话"))}</button>`;
+  bar.querySelectorAll("[data-queue-remove]").forEach((b) => {
+    b.addEventListener("click", () => {
+      chatQueue.splice(Number(b.dataset.queueRemove), 1);
+      renderQueue();
+    });
+  });
+  const flush = bar.querySelector("#queueFlush");
+  if (flush) {
+    flush.addEventListener("click", () => {
+      if (!chatQueue.length) return;
+      flushNext = chatQueue.shift();
+      renderQueue();
+      if (currentChatAbort) currentChatAbort.abort();
+    });
+  }
+}
+
+function useVoiceInput() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const btn = $("#micBtn");
+  const input = $("#chatInput");
+  if (!SR) {
+    btn.addEventListener("click", () => toast(t("这个浏览器不支持语音输入")));
+    return;
+  }
+  let recog = null;
+  let listening = false;
+  let baseText = "";
+  btn.addEventListener("click", () => {
+    if (listening) {
+      recog?.stop();
+      return;
+    }
+    recog = new SR();
+    recog.lang = "zh-CN";
+    recog.interimResults = true;
+    recog.continuous = false;
+    baseText = input.value ? input.value.trimEnd() + " " : "";
+    recog.onstart = () => {
+      listening = true;
+      btn.classList.add("recording");
+    };
+    recog.onresult = (e) => {
+      let transcript = "";
+      for (let i = 0; i < e.results.length; i++) transcript += e.results[i][0].transcript;
+      input.value = baseText + transcript;
+      autoGrow(input);
+    };
+    recog.onerror = (e) => {
+      toast(e.error === "not-allowed" ? t("麦克风权限被拒绝了") : t("没听清，再试一次"));
+    };
+    recog.onend = () => {
+      listening = false;
+      btn.classList.remove("recording");
+      input.focus();
+    };
+    try {
+      recog.start();
+    } catch {
+      toast(t("语音输入启动失败"));
+    }
+  });
+}
+
+async function exportConversation() {
+  if (!chat.length) {
+    toast(t("还没有可导出的对话"));
+    return;
+  }
+  const lines = ["# Particle-1 对话记录", "", `导出时间：${new Date().toLocaleString("zh-CN")}`, ""];
+  for (const m of chat) {
+    lines.push(`## ${m.role === "user" ? "你" : "Particle-1"}`, "", m.content, "");
+  }
+  const file = new File([lines.join("\n")], `particle-1-chat-${Date.now()}.md`, {
+    type: "text/markdown",
+  });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: "Particle-1 对话记录" });
+      return;
+    }
+  } catch {
+    // 用户取消分享或环境不支持，回退为下载
+  }
+  const url = URL.createObjectURL(file);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast(t("已导出 Markdown"));
+}
+
+async function sendChat(text, fromQueue = false) {
+  if (busyChat) {
+    if (!fromQueue) {
+      chatQueue.push(text);
+      renderQueue();
+      toast(t("当前还在回复，已加入队列"));
+    }
+    return;
+  }
+  busyChat = true;
+  const input = $("#chatInput");
+  const sendBtn = $("#chatSend");
+  const stopBtn = $("#stopBtn");
+  sendBtn.classList.add("hidden");
+  stopBtn.classList.remove("hidden");
+
+  chat.push({ id: uid(), role: "user", content: text, at: new Date().toISOString() });
+  const assistant = { id: uid(), role: "assistant", content: "", streaming: true, at: new Date().toISOString() };
+  chat.push(assistant);
+  saveChat();
+  renderChat();
+
+  const history = chat
+    .filter((m) => !m.streaming && m.content)
+    .slice(-30)
+    .map(({ role, content }) => ({ role, content }));
+
+  const bubble = bubbleFor(assistant.id);
+  const paint = () => {
+    if (bubble) bubble.innerHTML = renderMarkdown(assistant.content);
+    scrollChat();
+  };
+
+  const controller = new AbortController();
+  currentChatAbort = controller;
+
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        messages: history,
+        channel: {
+          mode: settings.mode,
+          baseUrl: settings.baseUrl,
+          model: settings.model,
+          apiKey: settings.apiKey,
+          system: effectiveSystem(),
+        },
+      }),
+    });
+    if (!res.ok || !res.body) {
+      const info = await res.json().catch(() => ({}));
+      throw new Error(info.error || `HTTP ${res.status}`);
+    }
+    for await (const ev of readSse(res)) {
+      if (ev.delta) {
+        assistant.content += ev.delta;
+        paint();
+      } else if (ev.error) {
+        throw new Error(ev.error);
+      }
+    }
+  } catch (error) {
+    if (error?.name === "AbortError" || controller.signal.aborted) {
+      assistant.content += assistant.content ? `\n\n${t("（已停止）")}` : t("（已停止）");
+    } else if (!assistant.content && /fetch|network|Failed/i.test(error.message)) {
+      for await (const delta of localDemo(text)) {
+        assistant.content += delta;
+        paint();
+      }
+    } else if (!assistant.content) {
+      assistant.content = t("出错了：{0}", error.message);
+    } else {
+      assistant.content += `\n\n${t("（中断：{0}）", error.message)}`;
+    }
+  } finally {
+    currentChatAbort = null;
+    assistant.streaming = false;
+    saveChat();
+    renderChat();
+    if (!controller.signal.aborted && assistant.content) speakReply(assistant.content);
+    busyChat = false;
+    sendBtn.classList.remove("hidden");
+    stopBtn.classList.add("hidden");
+    if (flushNext) {
+      const next = flushNext;
+      flushNext = null;
+      sendChat(next, true);
+    } else if (chatQueue.length) {
+      const next = chatQueue.shift();
+      renderQueue();
+      sendChat(next, true);
+    } else {
+      input.focus();
+    }
+  }
+}
+
+/* ───────────── 电脑共享会话 ───────────── */
+
+function gatewayBase() {
+  const raw = (settings.gateway || "").trim();
+  if (!raw) return location.origin;
+  return raw.replace(/\/+$/, "");
+}
+
+function gatewayHeaders() {
+  const h = { "content-type": "application/json" };
+  if (settings.token) h.authorization = `Bearer ${settings.token}`;
+  return h;
+}
+
+function gatewayUrl(path) {
+  const base = gatewayBase() + path;
+  if (!settings.token) return base;
+  return `${base}${base.includes("?") ? "&" : "?"}token=${encodeURIComponent(settings.token)}`;
+}
+
+function setRemoteStatus(status, text) {
+  remoteStatus = status;
+  const pill = $("#pcStatus");
+  pill.className = `status-pill ${status}`;
+  $("#pcStatusText").textContent = text;
+}
+
+function renderRemote() {
+  const box = $("#remoteMessages");
+  if (!remote.length) {
+    box.innerHTML = `
+      <div class="hero" style="padding-top:24px">
+        <p style="max-width:34ch">${escapeHtml(t("电脑上的会话"))}<br><code>npm run lan</code> · <code>npm run pocket</code></p>
+      </div>`;
+    return;
+  }
+  box.innerHTML = "";
+  for (const m of remote) box.appendChild(messageNode(m));
+  if (remoteTemp) {
+    const node = messageNode({ role: "assistant", content: remoteTemp.content, streaming: true });
+    node.dataset.temp = "1";
+    box.appendChild(node);
+  }
+  box.scrollTop = box.scrollHeight;
+}
+
+function syncRemoteMessage(message) {
+  if (!message || remoteIds.has(message.id)) {
+    renderRemote();
+    return;
+  }
+  if (message.role === "assistant" && remoteTemp && message.content.startsWith(remoteTemp.content)) {
+    remoteTemp = null;
+  }
+  remoteIds.set(message.id, message);
+  remote.push(message);
+  renderRemote();
+}
+
+async function connectRemote(silent = false) {
+  if (remoteSource) {
+    remoteSource.close();
+    remoteSource = null;
+  }
+  setRemoteStatus("connecting", t("连接中…"));
+  try {
+    const res = await fetch(gatewayUrl("/api/session"), { headers: gatewayHeaders() });
+    if (!res.ok) throw new Error(res.status === 401 ? t("token 不对") : `HTTP ${res.status}`);
+    const data = await res.json();
+    remoteIds = new Map();
+    remote = [];
+    for (const m of data.messages || []) {
+      if (!remoteIds.has(m.id)) {
+        remoteIds.set(m.id, m);
+        remote.push(m);
+      }
+    }
+    renderRemote();
+    setRemoteStatus("online", t("已连接"));
+    const source = new EventSource(gatewayUrl("/api/session/events"));
+    remoteSource = source;
+    source.onmessage = (ev) => {
+      let event;
+      try {
+        event = JSON.parse(ev.data);
+      } catch {
+        return;
+      }
+      if (event.type === "message") {
+        if (remoteTemp && event.message.role === "assistant") remoteTemp = null;
+        syncRemoteMessage(event.message);
+      } else if (event.type === "clear") {
+        remoteIds = new Map();
+        remote = [];
+        remoteTemp = null;
+        renderRemote();
+      }
+    };
+    source.onerror = () => {
+      if (remoteStatus === "online") setRemoteStatus("connecting", t("重连中…"));
+    };
+    if (!silent) toast(t("已连接电脑网关"));
+  } catch (error) {
+    setRemoteStatus("offline", t("未连接"));
+    if (!silent) toast(t("连接失败：{0}", error.message));
+  }
+}
+
+async function sendRemote(text) {
+  if (busyRemote) return;
+  busyRemote = true;
+  const sendBtn = $("#remoteForm .send");
+  sendBtn.disabled = true;
+  remoteTemp = { content: "" };
+  renderRemote();
+  try {
+    const res = await fetch(gatewayUrl("/api/session/chat"), {
+      method: "POST",
+      headers: gatewayHeaders(),
+      body: JSON.stringify({ text }),
+    });
+    if (!res.ok || !res.body) {
+      const info = await res.json().catch(() => ({}));
+      throw new Error(info.error || `HTTP ${res.status}`);
+    }
+    for await (const ev of readSse(res)) {
+      if (ev.delta) {
+        if (!remoteTemp) remoteTemp = { content: "" };
+        remoteTemp.content += ev.delta;
+        renderRemote();
+      } else if (ev.error) {
+        throw new Error(ev.error);
+      } else if (ev.done && ev.message) {
+        remoteTemp = null;
+        syncRemoteMessage(ev.message);
+      }
+    }
+  } catch (error) {
+    remoteTemp = null;
+    renderRemote();
+    toast(t("发送失败：{0}", error.message));
+  } finally {
+    busyRemote = false;
+    sendBtn.disabled = false;
+  }
+}
+
+/* ───────────── 蜂巢 Agent Hive ───────────── */
+
+function agState(state) {
+  return state === "active" ? t("思考中…") : state === "done" ? t("完成") : t("待命");
+}
+function agCardState(status) {
+  return status === "working" ? t("思考中…") : status === "done" ? t("完成") : t("等待");
+}
+
+function setHexStates(map) {
+  for (const hex of $$("#hiveMap .hex")) {
+    const id = hex.dataset.agent;
+    hex.classList.toggle("active", map[id] === "active");
+    hex.classList.toggle("done", map[id] === "done");
+    const label = hex.querySelector("[data-status]");
+    if (label) label.textContent = agState(map[id]);
+  }
+}
+
+function renderHiveBoard() {
+  const board = $("#hiveBoard");
+  if (!hiveEntries.length) {
+    board.innerHTML = `<div class="hive-empty muted small">${escapeHtml(t("发一个任务，蜂巢会把每个席位的产出贴在这里。"))}</div>`;
+    return;
+  }
+  board.innerHTML = "";
+  for (const entry of hiveEntries) {
+    const meta = AGENT_META[entry.agent];
+    const card = document.createElement("article");
+    card.className = "hive-card";
+    card.dataset.agent = entry.agent;
+    const stateText = agCardState(entry.status);
+    card.innerHTML = `
+      <div class="hive-card-head">
+        <span class="badge">${escapeHtml(t(meta.role))}</span>
+        <strong>${meta.name}</strong>
+        <span class="state ${entry.status}">${stateText}</span>
+      </div>
+      <div class="bubble-plain">${renderMarkdown(entry.content)}</div>`;
+    board.appendChild(card);
+  }
+  board.scrollTop = board.scrollHeight;
+}
+
+function updateHiveEntry(agent, patch) {
+  const entry = hiveEntries.find((e) => e.agent === agent);
+  if (!entry) return;
+  Object.assign(entry, patch);
+  const card = $(`#hiveBoard .hive-card[data-agent="${agent}"]`);
+  if (!card) {
+    renderHiveBoard();
+    return;
+  }
+  const state = card.querySelector(".state");
+  if (state) {
+    state.className = `state ${entry.status}`;
+    state.textContent = agCardState(entry.status);
+  }
+  const body = card.querySelector(".bubble-plain");
+  if (body) body.innerHTML = renderMarkdown(entry.content);
+  const board = $("#hiveBoard");
+  board.scrollTop = board.scrollHeight;
+}
+
+function stopHive() {
+  if (hiveAbort) hiveAbort.abort();
+}
+
+async function runHive(text) {
+  if (hiveRunning) return;
+  hiveRunning = true;
+  hiveEntries = [];
+  setHexStates({});
+  renderHiveBoard();
+  $("#hiveSend").classList.add("hidden");
+  $("#hiveStop").classList.remove("hidden");
+  const controller = new AbortController();
+  hiveAbort = controller;
+  try {
+    const res = await fetch("/api/hive/run", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        task: text,
+        mode: hiveMode,
+        channel: {
+          mode: settings.mode,
+          baseUrl: settings.baseUrl,
+          model: settings.model,
+          apiKey: settings.apiKey,
+        },
+      }),
+    });
+    if (!res.ok || !res.body) {
+      const info = await res.json().catch(() => ({}));
+      throw new Error(info.error || `HTTP ${res.status}`);
+    }
+    for await (const ev of readSse(res)) {
+      if (ev.type === "start") {
+        hiveEntries = ev.agents.map((agent) => ({ agent, status: "waiting", content: "" }));
+        renderHiveBoard();
+      } else if (ev.type === "agent-start") {
+        updateHiveEntry(ev.agent, { status: "working" });
+        const states = {};
+        for (const e of hiveEntries) {
+          states[e.agent] = e.agent === ev.agent ? "active" : e.status === "done" ? "done" : "idle";
+        }
+        setHexStates(states);
+      } else if (ev.type === "delta") {
+        const entry = hiveEntries.find((e) => e.agent === ev.agent);
+        if (entry) {
+          entry.content += ev.delta;
+          updateHiveEntry(ev.agent, {});
+        }
+      } else if (ev.type === "agent-done") {
+        updateHiveEntry(ev.agent, { status: "done" });
+        const states = {};
+        for (const e of hiveEntries) states[e.agent] = e.status === "done" ? "done" : "idle";
+        setHexStates(states);
+      } else if (ev.type === "error") {
+        throw new Error(ev.error);
+      }
+    }
+  } catch (error) {
+    if (error?.name !== "AbortError") toast(t("蜂巢出错：{0}", error.message));
+  } finally {
+    hiveRunning = false;
+    hiveAbort = null;
+    $("#hiveSend").classList.remove("hidden");
+    $("#hiveStop").classList.add("hidden");
+  }
+}
+
+/* ───────────── 伙伴 Companion ───────────── */
+
+function setBubble(text, pop = true) {
+  const el = $("#companionBubble");
+  el.innerHTML = renderMarkdown(text);
+  if (pop) {
+    el.classList.add("pop");
+    setTimeout(() => el.classList.remove("pop"), 220);
+  }
+}
+
+function petMood(mood, ms = 1500) {
+  const pet = $("#pet");
+  pet.classList.remove("happy", "thinking");
+  if (mood) pet.classList.add(mood);
+  clearTimeout(companionTimer);
+  if (mood) companionTimer = setTimeout(() => pet.classList.remove(mood), ms);
+}
+
+function patPet() {
+  companion.pats += 1;
+  saveCompanion();
+  petMood("happy", 700);
+  setBubble(t(PAT_LINES[(companion.pats - 1) % PAT_LINES.length]));
+}
+
+async function talkToPet(text) {
+  if (companionBusy) return;
+  companionBusy = true;
+  $("#companionSend").disabled = true;
+  petMood("thinking", 60000);
+  setBubble(t("……让我想想。"), false);
+  companion.chats.push({ role: "user", content: text });
+  companion.lastTalk = new Date().toISOString();
+  saveCompanion();
+  let reply = "";
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        messages: companion.chats.slice(-10),
+        channel: {
+          mode: settings.mode,
+          baseUrl: settings.baseUrl,
+          model: settings.model,
+          apiKey: settings.apiKey,
+          system:
+            "你是 Particle-1 的桌宠伙伴「小粒」，住在用户的手机里。你说话温柔、简短（不超过三句），带一点点俏皮，永远是 Particle-1 的小小陪伴。" +
+            (settings.plugins.length
+              ? "\n\n" + PLUGINS.filter((p) => settings.plugins.includes(p.id)).map((p) => p.prompt).join("\n\n")
+              : ""),
+        },
+      }),
+    });
+    if (!res.ok || !res.body) {
+      const info = await res.json().catch(() => ({}));
+      throw new Error(info.error || `HTTP ${res.status}`);
+    }
+    for await (const ev of readSse(res)) {
+      if (ev.delta) {
+        reply += ev.delta;
+        setBubble(reply, false);
+      } else if (ev.error) {
+        throw new Error(ev.error);
+      }
+    }
+  } catch (error) {
+    reply = reply || t("我刚刚走神了：{0}", error.message);
+    setBubble(reply);
+  } finally {
+    if (!reply) reply = t("……嗯，我在听。");
+    companion.chats.push({ role: "assistant", content: reply });
+    saveCompanion();
+    companionBusy = false;
+    $("#companionSend").disabled = false;
+    petMood("happy", 900);
+  }
+}
+
+function showMemory() {
+  const pats = companion.pats;
+  const last = [...companion.chats].reverse().find((c) => c.role === "user");
+  const when = companion.lastTalk ? new Date(companion.lastTalk).toLocaleString(settings.lang === "zh" ? "zh-CN" : settings.lang) : t("还没聊过");
+  setBubble(
+    t("我记得：你摸过我 **{0}** 次；最近一次说话是 {1}{2}。这些都只存在这台设备里。", pats, when, last ? t("，你说「{3}」", last.content.slice(0, 30)) : "")
+  );
+}
+
+/* ───────────── 插件市场 ───────────── */
+
+function renderPlugins() {
+  const grid = $("#pluginGrid");
+  if (!grid) return;
+  grid.innerHTML = PLUGINS.map((p) => {
+    const on = settings.plugins.includes(p.id);
+    return `<div class="plugin-card ${on ? "installed" : ""}">
+      <span class="p-ico">${p.icon}</span>
+      <div class="p-text"><strong>${p.name}</strong><span>${p.desc}</span></div>
+      <button class="p-toggle" type="button" data-plugin="${p.id}">${on ? "已安装" : "安装"}</button>
+    </div>`;
+  }).join("");
+  grid.querySelectorAll("[data-plugin]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.plugin;
+      const wasOn = settings.plugins.includes(id);
+      settings.plugins = wasOn ? settings.plugins.filter((x) => x !== id) : [...settings.plugins, id];
+      saveSettings();
+      renderPlugins();
+      renderPluginChips();
+      toast(wasOn ? t("插件已卸下") : t("插件已安装"));
+    });
+  });
+}
+
+function renderPluginChips() {
+  const box = $("#pluginChips");
+  if (!box) return;
+  const active = PLUGINS.filter((p) => settings.plugins.includes(p.id));
+  box.classList.toggle("hidden", !active.length);
+  box.innerHTML = active.map((p) => `<button type="button">${p.icon} ${p.name}</button>`).join("");
+  box.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => switchTab("settings")));
+}
+
+/* ───────────── MCP 服务器 ───────────── */
+
+let mcpServers = [];
+
+async function loadMcp() {
+  try {
+    const res = await fetch("/api/mcp");
+    if (!res.ok) return;
+    const data = await res.json();
+    mcpServers = data.servers || [];
+    renderMcp();
+  } catch {
+    // 网关不在线时忽略
+  }
+}
+
+async function saveMcp() {
+  try {
+    await fetch("/api/mcp", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ servers: mcpServers }),
+    });
+  } catch {
+    // 忽略保存失败，下次渲染会提示
+  }
+}
+
+function setMcpStatus(id, text, cls = "") {
+  const el = document.querySelector(`[data-mcp-status="${id}"]`);
+  if (!el) return;
+  el.className = `mcp-status ${cls}`;
+  el.textContent = text;
+}
+
+async function testMcp(id) {
+  const server = mcpServers.find((s) => s.id === id);
+  if (!server) return;
+  setMcpStatus(id, t("连接中…"));
+  try {
+    const res = await fetch("/api/mcp/test", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ server }),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      setMcpStatus(id, t("连接失败：{0}", data.error || "?"), "err");
+      return;
+    }
+    const names = (data.tools || []).map((tool) => tool.name).join(", ") || "—";
+    setMcpStatus(
+      id,
+      `${t("连接成功")}${data.serverInfo?.name ? ` · ${data.serverInfo.name}` : ""} · ${data.tools?.length || 0}${t("个工具：")}${names}`,
+      "ok"
+    );
+  } catch (error) {
+    setMcpStatus(id, t("连接失败：{0}", error.message), "err");
+  }
+}
+
+function renderMcp() {
+  const box = $("#mcpList");
+  if (!box) return;
+  box.innerHTML = mcpServers
+    .map(
+      (s) => `<div class="mcp-item">
+        <div class="mcp-item-head">
+          <strong>${escapeHtml(s.name)}</strong>
+          <code>${escapeHtml([s.command, ...(s.args || [])].join(" "))}</code>
+          <button class="btn small-btn" data-mcp-test="${s.id}" type="button">测试</button>
+          <button class="btn small-btn danger" data-mcp-del="${s.id}" type="button">删除</button>
+        </div>
+        <div class="mcp-status" data-mcp-status="${s.id}"></div>
+      </div>`
+    )
+    .join("");
+  box.querySelectorAll("[data-mcp-test]").forEach((btn) =>
+    btn.addEventListener("click", () => testMcp(btn.dataset.mcpTest))
+  );
+  box.querySelectorAll("[data-mcp-del]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      mcpServers = mcpServers.filter((s) => s.id !== btn.dataset.mcpDel);
+      await saveMcp();
+      renderMcp();
+      toast(t("已删除 MCP 服务器"));
+    })
+  );
+}
+
+/* ───────────── Tavern 角色卡 ───────────── */
+
+function updateCharacterChip() {
+  const c = activeCharacter();
+  const chip = $("#characterChip");
+  if (chip) chip.textContent = `${c ? c.emoji || "🎭" : "🎭"} ${c ? c.name : "Particle-1"}`;
+}
+
+function renderCharList() {
+  const box = $("#charList");
+  if (!box) return;
+  const activeId = settings.characterId || "";
+  const rows = [
+    `<div class="char-item ${activeId === "" ? "active" : ""}">
+      <span class="c-emoji">🎭</span>
+      <div class="c-text"><strong>${escapeHtml(t("Particle-1（默认）"))}</strong><span>${escapeHtml(t("就是 Particle-1 本人，不带额外人设"))}</span></div>
+      <div class="c-actions"><button class="btn small-btn" type="button" data-char-use="">${activeId === "" ? escapeHtml(t("使用中")) : escapeHtml(t("使用"))}</button></div>
+    </div>`,
+  ];
+  for (const c of characters) {
+    const on = activeId === c.id;
+    rows.push(`<div class="char-item ${on ? "active" : ""}">
+      <span class="c-emoji">${escapeHtml(c.emoji || "🎭")}</span>
+      <div class="c-text"><strong>${escapeHtml(c.name)}</strong><span>${escapeHtml(c.description || "—")}</span></div>
+      <div class="c-actions">
+        <button class="btn small-btn" type="button" data-char-use="${c.id}">${on ? escapeHtml(t("使用中")) : escapeHtml(t("使用"))}</button>
+        <button class="btn small-btn" type="button" data-char-export="${c.id}">${escapeHtml(t("导出"))}</button>
+        <button class="btn small-btn danger" type="button" data-char-del="${c.id}">${escapeHtml(t("删"))}</button>
+      </div>
+    </div>`);
+  }
+  box.innerHTML = rows.join("");
+  box.querySelectorAll("[data-char-use]").forEach((b) =>
+    b.addEventListener("click", () => selectCharacter(b.dataset.charUse))
+  );
+  box.querySelectorAll("[data-char-export]").forEach((b) =>
+    b.addEventListener("click", () => exportCharacter(b.dataset.charExport))
+  );
+  box.querySelectorAll("[data-char-del]").forEach((b) =>
+    b.addEventListener("click", () => {
+      characters = characters.filter((c) => c.id !== b.dataset.charDel);
+      if (settings.characterId === b.dataset.charDel) settings.characterId = "";
+      saveCharacters();
+      saveSettings();
+      renderCharList();
+      updateCharacterChip();
+      toast(t("角色已删除"));
+    })
+  );
+}
+
+function selectCharacter(id) {
+  settings.characterId = id || "";
+  saveSettings();
+  const c = activeCharacter();
+  updateCharacterChip();
+  renderCharList();
+  closeSheet();
+  switchTab("chat");
+  if (c) {
+    if (c.firstMes) {
+      chat.push({ id: uid(), role: "assistant", content: c.firstMes, at: new Date().toISOString() });
+      saveChat();
+      renderChat();
+    }
+    toast(t("已切换到「{0}」", c.name));
+  } else {
+    toast(t("已切回 Particle-1"));
+  }
+}
+
+function openSheet() {
+  renderCharList();
+  $("#charForm").classList.add("hidden");
+  $("#sheetBackdrop").classList.remove("hidden");
+}
+
+function closeSheet() {
+  $("#sheetBackdrop").classList.add("hidden");
+}
+
+function exportCharacter(id) {
+  const c = characters.find((x) => x.id === id);
+  if (!c) return;
+  const card = {
+    spec: "chara_card_v2",
+    spec_version: "2.0",
+    data: {
+      name: c.name,
+      description: c.description || "",
+      personality: c.personality || "",
+      scenario: c.scenario || "",
+      first_mes: c.firstMes || "",
+      mes_example: c.mesExample || "",
+    },
+  };
+  const blob = new Blob([JSON.stringify(card, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${c.name || "character"}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast(t("角色卡已导出"));
+}
+
+function importCharacterText(text) {
+  let raw;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    toast(t("导入失败：不是合法的 JSON"));
+    return;
+  }
+  const data = raw?.data && typeof raw.data === "object" ? raw.data : raw;
+  const name = String(data.name || data.char_name || "").trim();
+  if (!name) {
+    toast(t("导入失败：缺少角色名"));
+    return;
+  }
+  characters.push({
+    id: uid(),
+    name,
+    emoji: String(data.emoji || "🎭").slice(0, 4),
+    description: String(data.description || data.char_persona || "").slice(0, 2000),
+    personality: String(data.personality || "").slice(0, 1000),
+    scenario: String(data.scenario || "").slice(0, 1000),
+    firstMes: String(data.first_mes || data.char_greeting || "").slice(0, 2000),
+    mesExample: String(data.mes_example || "").slice(0, 2000),
+  });
+  saveCharacters();
+  renderCharList();
+  toast(t("已导入角色「{0}」", name));
+}
+
+/* ───────────── 加密回放 ───────────── */
+
+async function shareReplay() {
+  if (!chat.length) {
+    toast(t("还没有可回放的对话"));
+    return;
+  }
+  try {
+    const rawKey = crypto.getRandomValues(new Uint8Array(16));
+    const key = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["encrypt"]);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const payload = {
+      title: "Particle-1 对话记录",
+      createdAt: new Date().toISOString(),
+      messages: chat.map(({ role, content }) => ({ role, content })),
+    };
+    const cipher = new Uint8Array(
+      await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(JSON.stringify(payload)))
+    );
+    const toB64 = (bytes) => btoa(String.fromCharCode(...bytes));
+    const res = await fetch("/api/replay", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ iv: toB64(iv), ciphertext: toB64(cipher) }),
+    });
+    if (!res.ok) {
+      const info = await res.json().catch(() => ({}));
+      throw new Error(info.error || `HTTP ${res.status}`);
+    }
+    const { id } = await res.json();
+    const link = `${location.origin}/replay.html#${id}.${toB64(rawKey)}`;
+    const box = $("#replayResult");
+    box.classList.remove("hidden");
+    box.innerHTML = `<input id="replayLinkInput" readonly value="${escapeHtml(link)}"><div class="actions"><span class="muted small">${escapeHtml(t("密钥在链接 # 后面，服务器只保存密文"))}</span><button class="btn small-btn primary" id="replayCopy" type="button">${escapeHtml(t("复制链接"))}</button></div>`;
+    box.querySelector("#replayCopy").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(link);
+        toast(t("回放链接已复制"));
+      } catch {
+        box.querySelector("#replayLinkInput").select();
+        toast(t("请手动复制链接"));
+      }
+    });
+    box.querySelector("#replayLinkInput").addEventListener("focus", (e) => e.target.select());
+    toast(t("已生成加密回放链接"));
+  } catch (error) {
+    toast(t("生成失败：{0}", error.message));
+  }
+}
+
+/* ───────────── 分享卡片 ───────────── */
+
+function wrapCanvasText(ctx, text, maxWidth, maxLines) {
+  const lines = [];
+  for (const paragraph of String(text).split("\n")) {
+    if (lines.length >= maxLines) break;
+    if (!paragraph.trim()) {
+      lines.push("");
+      continue;
+    }
+    let line = "";
+    for (const ch of paragraph) {
+      if (ctx.measureText(line + ch).width > maxWidth && line) {
+        lines.push(line);
+        line = ch;
+        if (lines.length >= maxLines) break;
+      } else {
+        line += ch;
+      }
+    }
+    if (lines.length < maxLines && line) lines.push(line);
+  }
+  if (lines.length >= maxLines) {
+    const last = lines[maxLines - 1];
+    lines[maxLines - 1] = last.slice(0, Math.max(0, last.length - 1)) + "…";
+  }
+  return lines.slice(0, maxLines);
+}
+
+async function shareCard() {
+  if (!chat.length) {
+    toast(t("还没有可生成的对话"));
+    return;
+  }
+  const W = 720;
+  const H = 960;
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, "#141633");
+  bg.addColorStop(0.55, "#0a0c18");
+  bg.addColorStop(1, "#071521");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+  const glow = (x, y, r, color) => {
+    const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, color);
+    rg.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  glow(120, 80, 300, "rgba(139,124,255,0.45)");
+  glow(660, 200, 280, "rgba(34,211,238,0.28)");
+  glow(360, 980, 380, "rgba(139,124,255,0.22)");
+
+  const font = "'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif";
+  ctx.textBaseline = "top";
+  ctx.fillStyle = "rgba(255,255,255,0.95)";
+  ctx.font = `700 34px ${font}`;
+  ctx.fillText("Particle-1", 56, 54);
+  ctx.fillStyle = "rgba(255,255,255,0.5)";
+  ctx.font = `500 19px ${font}`;
+  ctx.fillText("口袋版 · 对话分享卡片", 56, 98);
+
+  const lastUser = [...chat].reverse().find((m) => m.role === "user");
+  const lastAi = [...chat].reverse().find((m) => m.role === "assistant" && m.content && !m.streaming);
+
+  let y = 160;
+  const drawPanel = (label, text, accent) => {
+    const x = 48;
+    const w = W - 96;
+    ctx.font = `600 18px ${font}`;
+    ctx.fillStyle = accent;
+    ctx.fillText(label, x + 28, y);
+    const bodyFont = `500 23px ${font}`;
+    ctx.font = bodyFont;
+    const lines = wrapCanvasText(ctx, text, w - 56, label === "你" ? 3 : 10);
+    const lineH = 36;
+    const panelH = 58 + lines.length * lineH;
+    ctx.fillStyle = "rgba(255,255,255,0.065)";
+    ctx.beginPath();
+    ctx.roundRect(x, y - 6, w, panelH, 22);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.1)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    ctx.font = bodyFont;
+    lines.forEach((line, i) => ctx.fillText(line, x + 28, y + 34 + i * lineH));
+    y += panelH + 26;
+  };
+  if (lastUser) drawPanel("你", lastUser.content, "rgba(167,139,250,0.95)");
+  if (lastAi) drawPanel("Particle-1", lastAi.content, "rgba(103,232,249,0.95)");
+
+  ctx.fillStyle = "rgba(255,255,255,0.45)";
+  ctx.font = `500 17px ${font}`;
+  ctx.fillText("Particle-1 · 由 Particle AI 创造 · 口袋版", 56, H - 64);
+  ctx.fillStyle = "rgba(255,255,255,0.3)";
+  ctx.fillText(new Date().toLocaleDateString("zh-CN"), W - 168, H - 64);
+
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!blob) {
+    toast(t("生成分享卡片失败"));
+    return;
+  }
+  const file = new File([blob], `particle-1-card-${Date.now()}.png`, { type: "image/png" });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: "Particle-1 分享卡片" });
+      return;
+    }
+  } catch {
+    // 取消分享或环境不支持，回退为下载
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast(t("已生成分享卡片"));
+}
+
+/* ───────────── 多会话与朗读 ───────────── */
+
+function formatSessionTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString(settings.lang === "zh" ? "zh-CN" : settings.lang, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function renderSessions() {
+  const box = $("#sessionList");
+  if (!box) return;
+  if (!sessionsStore.list.length) {
+    box.innerHTML = `<div class="hive-empty muted small">${escapeHtml(t("还没有历史会话"))}</div>`;
+    return;
+  }
+  const list = [...sessionsStore.list].sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+  box.innerHTML = list
+    .map((s) => {
+      const on = s.id === sessionsStore.activeId;
+      const title = s.title || t("新对话");
+      return `<div class="char-item ${on ? "active" : ""}">
+        <span class="c-emoji">💬</span>
+        <div class="c-text"><strong>${escapeHtml(title)}</strong><span>${s.messages.length} · ${escapeHtml(formatSessionTime(s.updatedAt))}</span></div>
+        <div class="c-actions">
+          <button class="btn small-btn" type="button" data-session-open="${s.id}">${on ? escapeHtml(t("使用中")) : escapeHtml(t("使用"))}</button>
+          <button class="btn small-btn" type="button" data-session-rename="${s.id}">${escapeHtml(t("重命名"))}</button>
+          <button class="btn small-btn danger" type="button" data-session-del="${s.id}">${escapeHtml(t("删"))}</button>
+        </div>
+      </div>`;
+    })
+    .join("");
+  box.querySelectorAll("[data-session-open]").forEach((b) =>
+    b.addEventListener("click", () => switchSession(b.dataset.sessionOpen))
+  );
+  box.querySelectorAll("[data-session-rename]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const s = sessionsStore.list.find((x) => x.id === b.dataset.sessionRename);
+      if (!s) return;
+      const name = window.prompt(t("重命名"), s.title || "");
+      if (name && name.trim()) {
+        s.title = name.trim().slice(0, 30);
+        localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessionsStore));
+        renderSessions();
+      }
+    })
+  );
+  box.querySelectorAll("[data-session-del]").forEach((b) =>
+    b.addEventListener("click", () => deleteSession(b.dataset.sessionDel))
+  );
+}
+
+function openSessions() {
+  renderSessions();
+  $("#sessionsBackdrop").classList.remove("hidden");
+}
+function closeSessions() {
+  $("#sessionsBackdrop").classList.add("hidden");
+}
+
+function switchSession(id) {
+  const s = sessionsStore.list.find((x) => x.id === id);
+  if (!s) return;
+  sessionsStore.activeId = s.id;
+  chat = s.messages;
+  localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessionsStore));
+  renderChat();
+  closeSessions();
+  toast(t("已切换到「{0}」", s.title || t("新对话")));
+}
+
+function newSession() {
+  const s = { id: newId(), title: t("新对话"), messages: [], updatedAt: new Date().toISOString() };
+  sessionsStore.list.unshift(s);
+  sessionsStore.activeId = s.id;
+  chat = s.messages;
+  saveChat();
+  renderChat();
+  closeSessions();
+  switchTab("chat");
+}
+
+function deleteSession(id) {
+  sessionsStore.list = sessionsStore.list.filter((x) => x.id !== id);
+  if (!sessionsStore.list.length) {
+    sessionsStore.list.push({ id: newId(), title: t("新对话"), messages: [], updatedAt: new Date().toISOString() });
+  }
+  if (sessionsStore.activeId === id) {
+    sessionsStore.activeId = sessionsStore.list[0].id;
+    chat = sessionsStore.list[0].messages;
+  }
+  localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessionsStore));
+  renderSessions();
+  renderChat();
+  toast(t("已删除会话"));
+}
+
+function speakReply(text) {
+  if (!settings.tts || !("speechSynthesis" in window)) return;
+  const plain = String(text || "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[#*`>_~|-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 400);
+  if (!plain) return;
+  const map = { zh: "zh-CN", en: "en-US", ja: "ja-JP", ko: "ko-KR", ru: "ru-RU", es: "es-ES" };
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(plain);
+    utter.lang = map[settings.lang] || "zh-CN";
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // 某些环境没有可用的语音引擎
+  }
+}
+
+function exportBackup() {
+  const { apiKey, ...safeSettings } = settings;
+  const data = {
+    app: "particle-pocket",
+    exportedAt: new Date().toISOString(),
+    settings: safeSettings,
+    sessions: sessionsStore,
+    characters,
+    companion,
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `particle-pocket-backup-${Date.now()}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast(t("备份已导出"));
+}
+
+function importBackupText(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    toast(t("导入失败：备份文件不合法"));
+    return;
+  }
+  if (!data || typeof data !== "object" || (!data.settings && !data.sessions && !data.characters)) {
+    toast(t("导入失败：备份文件不合法"));
+    return;
+  }
+  try {
+    if (data.settings && typeof data.settings === "object") {
+      settings = { ...DEFAULTS, ...data.settings, apiKey: settings.apiKey };
+      if (!Array.isArray(settings.plugins)) settings.plugins = [];
+      saveSettings();
+    }
+    if (data.sessions && Array.isArray(data.sessions.list) && data.sessions.list.length) {
+      for (const s of data.sessions.list) if (!Array.isArray(s.messages)) s.messages = [];
+      sessionsStore = data.sessions;
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessionsStore));
+      chat = activeSessionMessages();
+    }
+    if (Array.isArray(data.characters)) {
+      characters = data.characters;
+      saveCharacters();
+    }
+    if (data.companion && typeof data.companion === "object") {
+      companion = { chats: Array.isArray(data.companion.chats) ? data.companion.chats : [], pats: Number(data.companion.pats) || 0, lastTalk: data.companion.lastTalk || null };
+      saveCompanion();
+    }
+    applyTheme();
+    applyI18n();
+    fillSettings();
+    renderChat();
+    refreshDynamicUI();
+    toast(t("备份已恢复"));
+  } catch {
+    toast(t("导入失败：备份文件不合法"));
+  }
+}
+
+/* ───────────── 设置 ───────────── */
+
+function refreshModePill() {
+  const pill = $("#modePill");
+  const isOpenAi = settings.mode === "openai";
+  pill.classList.toggle("online", isOpenAi);
+  pill.querySelector(".dot").style.background = "";
+  $("#modePillText").textContent = isOpenAi
+    ? `${t("OpenAI 兼容")} · ${settings.model || t("未选模型")}`
+    : t("演示模式");
+}
+
+function fillSettings() {
+  $("#cfgBaseUrl").value = settings.baseUrl || "";
+  $("#cfgApiKey").value = settings.apiKey || "";
+  $("#cfgApiKey").placeholder = settings.apiKey ? t("已保存") : "sk-…";
+  $("#cfgModel").value = settings.model || "";
+  $("#cfgSystem").value = settings.system || "";
+  $$("#modeSwitch button").forEach((b) => b.classList.toggle("active", b.dataset.mode === settings.mode));
+  $$("#themeSwitch button").forEach((b) => b.classList.toggle("active", b.dataset.theme === settings.theme));
+  $$("#accentSwatches button").forEach((b) => b.classList.toggle("active", b.dataset.accent === settings.accent));
+  $("#pcGateway").value = settings.gateway || "";
+  $("#pcToken").value = settings.token || "";
+  $("#simpleSwitch").classList.toggle("on", Boolean(settings.simple));
+  $("#simpleSwitch").setAttribute("aria-checked", String(Boolean(settings.simple)));
+  $("#ttsSwitch").classList.toggle("on", Boolean(settings.tts));
+  $("#ttsSwitch").setAttribute("aria-checked", String(Boolean(settings.tts)));
+  renderPlugins();
+  renderPluginChips();
+  updateCharacterChip();
+  renderLangGrid();
+  refreshModePill();
+  if (!remoteSource) setRemoteStatus(remoteStatus, remoteStatus === "online" ? t("已连接") : t("未连接"));
+}
+
+function refreshDynamicUI() {
+  applySimpleMode();
+  refreshModePill();
+  renderChat();
+  renderRemote();
+  renderPlugins();
+  renderPluginChips();
+  renderCharList();
+  updateCharacterChip();
+  renderQueue();
+  renderMcp();
+  renderSessions();
+  if (!companion.chats.length) setBubble(t("我在这儿呢。想聊天，还是只想发会儿呆？"), false);
+  if (remoteStatus === "online") setRemoteStatus("online", t("已连接"));
+  else if (remoteStatus === "offline") setRemoteStatus("offline", t("未连接"));
+  hiveEntries = [];
+  renderHiveBoard();
+  setHexStates({});
+}
+
+function applySimpleMode() {
+  const simple = Boolean(settings.simple);
+  $$('.tab[data-tab="hive"], .tab[data-tab="companion"]').forEach((b) => b.classList.toggle("hidden", simple));
+  const active = $(".tab.active")?.dataset.tab;
+  if (simple && (active === "hive" || active === "companion")) switchTab("chat");
+}
+
+function saveSettingsFromForm() {
+  settings.baseUrl = $("#cfgBaseUrl").value.trim() || DEFAULTS.baseUrl;
+  const key = $("#cfgApiKey").value.trim();
+  if (key) settings.apiKey = key;
+  settings.model = $("#cfgModel").value.trim() || DEFAULTS.model;
+  settings.system = $("#cfgSystem").value.trim();
+  settings.gateway = $("#pcGateway").value.trim();
+  settings.token = $("#pcToken").value.trim();
+  saveSettings();
+  fillSettings();
+  refreshModePill();
+  $("#cfgSaved").textContent = t("已保存");
+  setTimeout(() => ($("#cfgSaved").textContent = ""), 1800);
+}
+
+/* ───────────── 启动与事件绑定 ───────────── */
+
+function switchTab(tab) {
+  if (settings.simple && (tab === "hive" || tab === "companion")) tab = "chat";
+  $$(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+  $$(".view").forEach((v) => v.classList.toggle("hidden", v.id !== `view-${tab}`));
+  if (tab === "pc" && (remoteStatus === "offline" || remoteStatus === "connecting")) {
+    connectRemote(true);
+  }
+  if (tab === "companion" && !companion.chats.length) {
+    setBubble(t("我在这儿呢。想聊天，还是只想发会儿呆？"), false);
+  }
+}
+
+function bind() {
+  $$(".tab").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+
+  const form = $("#chatForm");
+  const input = $("#chatInput");
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = "";
+    autoGrow(input);
+    sendChat(text);
+  });
+  input.addEventListener("input", () => autoGrow(input));
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  });
+
+  $("#stopBtn").addEventListener("click", () => {
+    if (currentChatAbort) currentChatAbort.abort();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  });
+  $("#sessionsBtn").addEventListener("click", openSessions);
+  $("#sessionsClose").addEventListener("click", closeSessions);
+  $("#sessionsBackdrop").addEventListener("click", (e) => {
+    if (e.target === $("#sessionsBackdrop")) closeSessions();
+  });
+  $("#sessionNew").addEventListener("click", newSession);
+  $("#backupExport").addEventListener("click", exportBackup);
+  $("#backupImport").addEventListener("click", () => $("#backupFile").click());
+  $("#backupFile").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    importBackupText(await file.text());
+    e.target.value = "";
+  });
+  $("#ttsSwitch").addEventListener("click", () => {
+    settings.tts = !settings.tts;
+    saveSettings();
+    fillSettings();
+    if (!settings.tts && "speechSynthesis" in window) window.speechSynthesis.cancel();
+  });
+  $("#shareBtn").addEventListener("click", exportConversation);
+  useVoiceInput();
+
+  $$("#quickChips button").forEach((b) =>
+    b.addEventListener("click", () => {
+      sendChat(b.dataset.say);
+    })
+  );
+
+  $("#modePill").addEventListener("click", () => switchTab("settings"));
+
+  const hiveForm = $("#hiveForm");
+  const hiveInput = $("#hiveInput");
+  hiveForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = hiveInput.value.trim();
+    if (!text || hiveRunning) return;
+    hiveInput.value = "";
+    autoGrow(hiveInput);
+    runHive(text);
+  });
+  hiveInput.addEventListener("input", () => autoGrow(hiveInput));
+  hiveInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      hiveForm.requestSubmit();
+    }
+  });
+  $("#hiveStop").addEventListener("click", stopHive);
+  $("#hiveClear").addEventListener("click", () => {
+    if (hiveRunning) return;
+    hiveEntries = [];
+    setHexStates({});
+    renderHiveBoard();
+  });
+  $$("#hiveMode button").forEach((b) =>
+    b.addEventListener("click", () => {
+      hiveMode = b.dataset.hiveMode;
+      $$("#hiveMode button").forEach((x) => x.classList.toggle("active", x === b));
+    })
+  );
+
+  const pet = $("#pet");
+  pet.addEventListener("click", patPet);
+  pet.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      patPet();
+    }
+  });
+  $("#petPat").addEventListener("click", patPet);
+  $("#petMemoryBtn").addEventListener("click", showMemory);
+  const companionForm = $("#companionForm");
+  const companionInput = $("#companionInput");
+  companionForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = companionInput.value.trim();
+    if (!text || companionBusy) return;
+    companionInput.value = "";
+    autoGrow(companionInput);
+    talkToPet(text);
+  });
+  companionInput.addEventListener("input", () => autoGrow(companionInput));
+  companionInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      companionForm.requestSubmit();
+    }
+  });
+
+  $("#pcConnect").addEventListener("click", () => {
+    settings.gateway = $("#pcGateway").value.trim();
+    settings.token = $("#pcToken").value.trim();
+    saveSettings();
+    connectRemote();
+  });
+
+  const remoteForm = $("#remoteForm");
+  const remoteInput = $("#remoteInput");
+  remoteForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = remoteInput.value.trim();
+    if (!text || busyRemote) return;
+    remoteInput.value = "";
+    autoGrow(remoteInput);
+    if (remoteStatus !== "online") connectRemote(true).then(() => sendRemote(text));
+    else sendRemote(text);
+  });
+  remoteInput.addEventListener("input", () => autoGrow(remoteInput));
+  remoteInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      remoteForm.requestSubmit();
+    }
+  });
+
+  $$("#modeSwitch button").forEach((b) =>
+    b.addEventListener("click", () => {
+      settings.mode = b.dataset.mode;
+      saveSettings();
+      $$("#modeSwitch button").forEach((x) => x.classList.toggle("active", x === b));
+      refreshModePill();
+      if (settings.mode === "openai" && !settings.apiKey) toast("别忘了填 API Key");
+    })
+  );
+
+  $$("#accentSwatches button").forEach((b) =>
+    b.addEventListener("click", () => {
+      settings.accent = b.dataset.accent;
+      saveSettings();
+      applyTheme();
+      $$("#accentSwatches button").forEach((x) => x.classList.toggle("active", x === b));
+    })
+  );
+
+  $$("#themeSwitch button").forEach((b) =>
+    b.addEventListener("click", () => {
+      settings.theme = b.dataset.theme;
+      saveSettings();
+      applyTheme();
+      $$("#themeSwitch button").forEach((x) => x.classList.toggle("active", x === b));
+    })
+  );
+
+  $("#characterChip").addEventListener("click", openSheet);
+  $("#sheetClose").addEventListener("click", closeSheet);
+  $("#sheetBackdrop").addEventListener("click", (e) => {
+    if (e.target === $("#sheetBackdrop")) closeSheet();
+  });
+  $("#charNew").addEventListener("click", () => {
+    ["#charName", "#charEmoji", "#charDesc", "#charPersonality", "#charFirst"].forEach((s) => {
+      $(s).value = "";
+    });
+    $("#charForm").classList.remove("hidden");
+    $("#charName").focus();
+  });
+  $("#charCancel").addEventListener("click", () => $("#charForm").classList.add("hidden"));
+  $("#charSave").addEventListener("click", () => {
+    const name = $("#charName").value.trim();
+    if (!name) {
+      toast(t("先给角色起个名字"));
+      return;
+    }
+    characters.push({
+      id: uid(),
+      name,
+      emoji: $("#charEmoji").value.trim().slice(0, 4) || "🎭",
+      description: $("#charDesc").value.trim(),
+      personality: $("#charPersonality").value.trim(),
+      firstMes: $("#charFirst").value.trim(),
+    });
+    saveCharacters();
+    $("#charForm").classList.add("hidden");
+    renderCharList();
+    toast(t("已保存角色「{0}」", name));
+  });
+  $("#charImportBtn").addEventListener("click", () => $("#charImportFile").click());
+  $("#charImportFile").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    importCharacterText(await file.text());
+    e.target.value = "";
+  });
+  $("#shareReplay").addEventListener("click", shareReplay);
+  $("#cfgSave").addEventListener("click", saveSettingsFromForm);
+  $("#simpleSwitch").addEventListener("click", () => {
+    settings.simple = !settings.simple;
+    saveSettings();
+    fillSettings();
+    applySimpleMode();
+    toast(settings.simple ? t("已开启简单模式") : t("已退出简单模式"));
+  });
+  $("#shareCard").addEventListener("click", shareCard);
+  $("#mcpAdd").addEventListener("click", async () => {
+    const name = $("#mcpName").value.trim();
+    const command = $("#mcpCommand").value.trim();
+    const argsRaw = $("#mcpArgs").value.trim();
+    const args = argsRaw ? argsRaw.split(/\s+/) : [];
+    if (!command) {
+      toast(t("请先填写启动命令"));
+      return;
+    }
+    mcpServers.push({ id: uid(), name: name || command, command, args, enabled: true });
+    await saveMcp();
+    renderMcp();
+    $("#mcpName").value = "";
+    $("#mcpCommand").value = "";
+    $("#mcpArgs").value = "";
+    toast(t("已添加 MCP 服务器"));
+  });
+  $("#mcpDemo").addEventListener("click", () => {
+    $("#mcpName").value = "demo";
+    $("#mcpCommand").value = "node";
+    $("#mcpArgs").value = "mcp/demo-server.mjs";
+  });
+  $("#pcGateway").addEventListener("change", saveSettingsFromForm);
+  $("#pcToken").addEventListener("change", saveSettingsFromForm);
+
+  $("#clearChat").addEventListener("click", () => {
+    chat.length = 0;
+    activeSessionRecord().title = t("新对话");
+    saveChat();
+    renderChat();
+    toast(t("本机对话已清空"));
+  });
+
+  $("#clearRemote").addEventListener("click", async () => {
+    try {
+      const res = await fetch(gatewayUrl("/api/session"), { method: "DELETE", headers: gatewayHeaders() });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      remote = [];
+      remoteIds = new Map();
+      remoteTemp = null;
+      renderRemote();
+      toast(t("电脑共享会话已清空"));
+    } catch (error) {
+      toast(t("清空失败：{0}", error.message));
+    }
+  });
+}
+
+let installPrompt = null;
+
+function initInstall() {
+  const btn = $("#installBtn");
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    installPrompt = e;
+  });
+  btn.addEventListener("click", async () => {
+    if (installPrompt) {
+      try {
+        await installPrompt.prompt();
+        await installPrompt.userChoice.catch(() => {});
+        installPrompt = null;
+        toast(t("安装提示已弹出"));
+        return;
+      } catch {
+        installPrompt = null;
+      }
+    }
+    toast(t("当前浏览器不支持自动安装，请在浏览器菜单里选择「添加到主屏幕」。"));
+  });
+}
+
+function boot() {
+  applyTheme();
+  applyI18n();
+  fillSettings();
+  renderChat();
+  bind();
+  applySimpleMode();
+  initInstall();
+  loadMcp();
+
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }
+
+  fetch("/api/health")
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+    .then((info) => {
+      if (info.mode && settings.mode !== "openai") {
+        // 保留用户本机设置；网关模式仅作提示
+      }
+      if (settings.gateway === "" && location.protocol.startsWith("http") && !location.port.startsWith("41")) {
+        // 通过别的地址打开时无需改动
+      }
+    })
+    .catch(() => {});
+
+  if (settings.gateway) connectRemote(true);
+
+  const initialTab = location.hash.replace("#", "");
+  if (["chat", "hive", "companion", "pc", "settings"].includes(initialTab)) switchTab(initialTab);
+}
+
+boot();

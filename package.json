@@ -1,0 +1,15 @@
+{
+  "name": "particle-pocket",
+  "version": "0.6.0",
+  "private": true,
+  "description": "Particle-1 in your pocket — a mobile PWA + PC gateway that shares one Particle-1 session across your phone and computer.",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "lan": "node server.mjs --lan",
+    "pocket": "node pocket.mjs"
+  }
+}

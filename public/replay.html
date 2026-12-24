@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#080a12">
+  <title>Particle-1 · 加密回放</title>
+  <link rel="icon" href="/icons/particle.svg" type="image/svg+xml">
+  <style>
+    :root { --bg: #080a12; --panel: rgba(20, 25, 44, 0.72); --line: rgba(255, 255, 255, 0.09); --text: #eef1fb; --muted: #8f98b8; --accent: #8b7cff; --accent-2: #22d3ee; --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); font-family: "Inter", "Segoe UI", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; -webkit-font-smoothing: antialiased; }
+    body::before { content: ""; position: fixed; inset: 0; pointer-events: none; background: radial-gradient(60% 45% at 15% -5%, rgba(139,124,255,.32), transparent 70%), radial-gradient(50% 40% at 100% 0%, rgba(34,211,238,.2), transparent 70%); }
+    .wrap { position: relative; max-width: 720px; margin: 0 auto; padding: 28px 16px 48px; }
+    header { display: flex; align-items: center; gap: 12px; padding: 0 6px 18px; }
+    .mark { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; background: rgba(255,255,255,.06); border: 1px solid var(--line); }
+    .mark svg { width: 30px; height: 30px; }
+    header strong { display: block; font-size: 17px; }
+    header span { font-size: 11.5px; color: var(--muted); letter-spacing: .06em; }
+    .meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 6px 16px; }
+    .badge { font-size: 11.5px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); background: var(--panel); }
+    .badge.ok { color: #34d399; border-color: rgba(52, 211, 153, .35); }
+    .msg { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 14px; padding: 0 2px; }
+    .msg.user { flex-direction: row-reverse; }
+    .who { flex: 0 0 auto; width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--panel); border: 1px solid var(--line); color: var(--muted); margin-top: 2px; }
+    .msg.assistant .who { color: #080a12; background: linear-gradient(135deg, var(--accent), var(--accent-2)); border-color: transparent; }
+    .bubble { max-width: 84%; padding: 11px 14px; border-radius: 18px; border: 1px solid var(--line); font-size: 14.5px; line-height: 1.65; word-break: break-word; background: rgba(255,255,255,.045); }
+    .msg.user .bubble { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #080a12; border-color: transparent; border-bottom-right-radius: 6px; font-weight: 500; }
+    .msg.assistant .bubble { border-bottom-left-radius: 6px; }
+    .bubble pre { margin: 10px 0; padding: 12px; border-radius: 12px; background: rgba(0,0,0,.45); overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; }
+    .msg.user .bubble pre { background: rgba(0,0,0,.28); color: #f8fafc; }
+    .bubble code { font-family: var(--mono); font-size: .9em; background: rgba(0,0,0,.35); padding: 1px 5px; border-radius: 6px; }
+    .bubble pre code { background: none; padding: 0; }
+    .bubble strong { font-weight: 700; }
+    .time { font-size: 10.5px; color: var(--muted); margin-top: 4px; }
+    .msg .col { display: flex; flex-direction: column; }
+    .msg.user .col { align-items: flex-end; }
+    .state { text-align: center; padding: 60px 16px; color: var(--muted); font-size: 14px; line-height: 1.8; }
+    footer { text-align: center; color: var(--muted); font-size: 12px; padding-top: 18px; }
+    a { color: var(--accent-2); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <span class="mark" aria-hidden="true">
+        <svg viewBox="0 0 64 64"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a78bfa"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs><ellipse cx="32" cy="32" rx="24" ry="10" fill="none" stroke="url(#g)" stroke-width="2.5" transform="rotate(-24 32 32)"/><circle cx="32" cy="32" r="9" fill="url(#g)"/><circle cx="49" cy="23" r="2.6" fill="#f5d0fe"/><circle cx="14" cy="42" r="2" fill="#67e8f9"/></svg>
+      </span>
+      <div>
+        <strong>Particle-1</strong>
+        <span>ENCRYPTED REPLAY · 加密回放</span>
+      </div>
+    </header>
+    <div class="meta" id="meta"></div>
+    <main id="log"><div class="state">正在解密回放…</div></main>
+    <footer>由 Particle-1 口袋版生成 · 内容在浏览器本地用链接里的密钥解密，服务器只保存密文</footer>
+  </div>
+
+  <script>
+    const log = document.getElementById("log");
+    const meta = document.getElementById("meta");
+
+    function esc(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+    function md(text) {
+      const parts = String(text ?? "").split("```");
+      let html = "";
+      parts.forEach((part, i) => {
+        if (i % 2 === 1) {
+          const nl = part.indexOf("\n");
+          html += "<pre><code>" + esc(nl >= 0 ? part.slice(nl + 1).replace(/\n$/, "") : part) + "</code></pre>";
+          return;
+        }
+        let s = esc(part);
+        s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+        s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+        s = s.replace(/\n/g, "<br>");
+        html += s;
+      });
+      return html;
+    }
+    function b64ToBytes(b64) {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+    function fail(message) {
+      log.innerHTML = '<div class="state">' + esc(message) + "</div>";
+    }
+
+    async function main() {
+      const hash = location.hash.replace(/^#/, "");
+      const dot = hash.indexOf(".");
+      if (dot < 0) return fail("链接不完整：缺少回放 id 或密钥。");
+      const id = hash.slice(0, dot);
+      const keyB64 = hash.slice(dot + 1);
+      try {
+        const res = await fetch("/api/replay/" + encodeURIComponent(id));
+        if (!res.ok) throw new Error("回放不存在或已过期");
+        const data = await res.json();
+        const rawKey = b64ToBytes(keyB64);
+        const key = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["decrypt"]);
+        const plain = await crypto.subtle.decrypt(
+          { name: "AES-GCM", iv: b64ToBytes(data.iv) },
+          key,
+          b64ToBytes(data.ciphertext)
+        );
+        const payload = JSON.parse(new TextDecoder().decode(plain));
+        meta.innerHTML =
+          '<span class="badge ok">已解密 · ' + (payload.messages || []).length + " 条消息</span>" +
+          '<span class="badge">' + esc(new Date(payload.createdAt || data.createdAt).toLocaleString()) + "</span>";
+        log.innerHTML = "";
+        for (const m of payload.messages || []) {
+          const row = document.createElement("div");
+          row.className = "msg " + (m.role === "user" ? "user" : "assistant");
+          row.innerHTML =
+            '<div class="who">' + (m.role === "user" ? "你" : "P1") + "</div>" +
+            '<div class="col"><div class="bubble">' + md(m.content) + "</div></div>";
+          log.appendChild(row);
+        }
+        if (!payload.messages || !payload.messages.length) fail("这份回放里没有消息。");
+      } catch (error) {
+        fail("无法解密这份回放：" + (error && error.message ? error.message : "密钥不对或内容已损坏"));
+      }
+    }
+    main();
+  </script>
+</body>
+</html>
