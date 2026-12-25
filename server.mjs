@@ -416,7 +416,12 @@ async function handleChat(req, res, body) {
   try {
     const hasMcp = (config.mcpServers || []).some((s) => s.enabled !== false);
     if (channel.mode === "openai" && hasMcp) {
-      await streamWithMcpTools(channel, messages, (delta) => sseWrite(res, { delta }));
+      await streamWithMcpTools(
+        channel,
+        messages,
+        (delta) => sseWrite(res, { delta }),
+        (tool) => sseWrite(res, { tool })
+      );
     } else {
       await streamReply(channel, messages, (delta) => sseWrite(res, { delta }), channel.system);
     }
@@ -555,7 +560,7 @@ function testMcpServer(server) {
       params: {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "particle-pocket", version: "0.9.0" },
+        clientInfo: { name: "particle-pocket", version: "0.10.0" },
       },
     });
   });
@@ -625,7 +630,7 @@ function createMcpClient(server) {
     await request("initialize", {
       protocolVersion: "2024-11-05",
       capabilities: {},
-      clientInfo: { name: "particle-pocket", version: "0.9.0" },
+      clientInfo: { name: "particle-pocket", version: "0.10.0" },
     });
     notify("notifications/initialized");
   })();
@@ -726,7 +731,7 @@ async function runUpstreamTurn(channel, messages, tools, onDelta) {
   return { content, toolCalls: [...calls.values()].filter((c) => c.name) };
 }
 
-async function streamWithMcpTools(channel, messages, onDelta) {
+async function streamWithMcpTools(channel, messages, onDelta, onTool) {
   const clients = [];
   const toolMap = new Map();
   const tools = [];
@@ -772,6 +777,7 @@ async function streamWithMcpTools(channel, messages, onDelta) {
       });
       for (const tc of toolCalls) {
         const target = toolMap.get(tc.name);
+        onTool?.({ name: tc.name, status: "running" });
         let resultText;
         if (!target) {
           resultText = `未知工具：${tc.name}`;
@@ -788,6 +794,7 @@ async function streamWithMcpTools(channel, messages, onDelta) {
             resultText = `工具调用失败：${error.message}`;
           }
         }
+        onTool?.({ name: tc.name, status: "done", preview: resultText.slice(0, 120) });
         working.push({ role: "tool", tool_call_id: tc.id || `call_${round}_${tc.name}`, content: resultText });
       }
     }
@@ -828,7 +835,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       ok: true,
       name: "particle-pocket",
-      version: "0.9.0",
+      version: "0.10.0",
       mode: config.mode,
       tokenRequired: Boolean(TOKEN),
       host: HOST,

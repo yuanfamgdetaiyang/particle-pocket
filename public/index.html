@@ -203,6 +203,12 @@
             <button type="button" data-mode="demo" data-i18n="演示模式">演示模式</button>
             <button type="button" data-mode="openai" data-i18n="OpenAI 兼容">OpenAI 兼容</button>
           </div>
+          <div class="chips provider-chips" id="providerChips">
+            <button type="button" data-base="https://api.deepseek.com/v1" data-model="deepseek-chat">DeepSeek</button>
+            <button type="button" data-base="https://api.openai.com/v1" data-model="gpt-4o-mini">OpenAI</button>
+            <button type="button" data-base="https://openrouter.ai/api/v1" data-model="openai/gpt-4o-mini">OpenRouter</button>
+            <button type="button" data-base="http://127.0.0.1:11434/v1" data-model="qwen2.5">Ollama</button>
+          </div>
           <label class="field">
             <span>Base URL</span>
             <input id="cfgBaseUrl" type="url" placeholder="https://api.deepseek.com/v1" spellcheck="false">
@@ -307,7 +313,7 @@
           <div class="replay-result hidden" id="replayResult"></div>
         </div>
 
-        <p class="footer-note"><span data-i18n="Particle-1 · 由 Particle AI 创造 ·">Particle-1 · 由 Particle AI 创造 ·</span> <span id="appVersion">v0.9.0</span></p>
+        <p class="footer-note"><span data-i18n="Particle-1 · 由 Particle AI 创造 ·">Particle-1 · 由 Particle AI 创造 ·</span> <span id="appVersion">v0.10.0</span></p>
       </section>
     </main>
 

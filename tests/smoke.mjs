@@ -172,6 +172,13 @@ try {
   const toolEvents = await readSse(toolRes);
   const toolText = toolEvents.map((e) => e.delta || "").join("");
   check("mcp tool calling roundtrip", toolText.includes("工具结果：ping"), toolText.slice(0, 80));
+  const toolTrace = toolEvents.filter((e) => e.tool);
+  check(
+    "mcp tool progress events",
+    toolTrace.some((e) => e.tool.name === "demo__echo" && e.tool.status === "running") &&
+      toolTrace.some((e) => e.tool.name === "demo__echo" && e.tool.status === "done"),
+    JSON.stringify(toolTrace).slice(0, 100)
+  );
   await fetch(`${base}/api/mcp`, {
     method: "PUT",
     headers: { "content-type": "application/json" },

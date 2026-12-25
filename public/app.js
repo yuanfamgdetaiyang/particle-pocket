@@ -630,8 +630,18 @@ async function sendChat(text, fromQueue = false) {
     .map(({ role, content }) => ({ role, content }));
 
   const bubble = bubbleFor(assistant.id);
+  const toolTraces = [];
+  const toolHtml = () =>
+    toolTraces.length
+      ? `<div class="tool-trace">${toolTraces
+          .map(
+            (tool) =>
+              `<span class="tool-chip ${tool.status}">🔧 ${escapeHtml(tool.name)}${tool.status === "done" ? " ✓" : " …"}</span>`
+          )
+          .join("")}</div>`
+      : "";
   const paint = () => {
-    if (bubble) bubble.innerHTML = renderMarkdown(assistant.content);
+    if (bubble) bubble.innerHTML = renderMarkdown(assistant.content) + toolHtml();
     scrollChat();
   };
 
@@ -661,6 +671,11 @@ async function sendChat(text, fromQueue = false) {
     for await (const ev of readSse(res)) {
       if (ev.delta) {
         assistant.content += ev.delta;
+        paint();
+      } else if (ev.tool) {
+        const existing = toolTraces.find((x) => x.name === ev.tool.name);
+        if (existing) Object.assign(existing, ev.tool);
+        else toolTraces.push({ ...ev.tool });
         paint();
       } else if (ev.error) {
         throw new Error(ev.error);
@@ -2029,6 +2044,24 @@ function bind() {
   useVoiceInput();
 
   $("#modePill").addEventListener("click", () => switchTab("settings"));
+
+  $$("#providerChips button").forEach((b) =>
+    b.addEventListener("click", () => {
+      settings.mode = "openai";
+      settings.baseUrl = b.dataset.base;
+      settings.model = b.dataset.model;
+      saveSettings();
+      fillSettings();
+      toast(`${b.textContent} · ${b.dataset.model}`);
+    })
+  );
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeSheet();
+      closeSessions();
+    }
+  });
 
   $("#presetAdd").addEventListener("click", () => {
     const label = $("#presetLabel").value.trim();
