@@ -1251,6 +1251,25 @@ button { cursor: pointer; }
   background: #b45309;
 }
 
+#view-chat { position: relative; }
+.jump-bottom {
+  position: absolute;
+  right: 18px;
+  bottom: 132px;
+  z-index: 5;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-solid);
+  color: var(--text);
+  font-size: 17px;
+  box-shadow: var(--shadow);
+  display: grid;
+  place-items: center;
+}
+.jump-bottom:active { transform: scale(0.94); }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.001ms !important;

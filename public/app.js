@@ -149,6 +149,8 @@ let currentChatAbort = null;
 let chatQueue = [];
 let flushNext = null;
 let pendingImages = [];
+let stickToBottom = true;
+let editingPresetId = null;
 
 let hiveMode = "split";
 let hiveRunning = false;
@@ -251,7 +253,18 @@ function saveChat() {
     s.title = firstUser.content.replace(/\s+/g, " ").trim().slice(0, 18) || t("新对话");
   }
   sessionsStore.activeId = s.id;
-  localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessionsStore));
+  try {
+    localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessionsStore));
+  } catch {
+    for (const m of s.messages) {
+      if (Array.isArray(m.images) && m.images.length) m.images = [];
+    }
+    try {
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessionsStore));
+    } catch {
+      // 存储不可用时静默降级
+    }
+  }
 }
 
 const CHARACTERS_KEY = "p1.characters";
@@ -410,7 +423,9 @@ function renderChat() {
   }
   box.innerHTML = "";
   for (const m of chat) box.appendChild(messageNode(m));
+  stickToBottom = true;
   scrollChat();
+  $("#jumpBottom")?.classList.add("hidden");
 }
 
 function messageNode(m) {
@@ -505,7 +520,7 @@ function bubbleFor(id) {
 
 function scrollChat() {
   const box = $("#chatMessages");
-  box.scrollTop = box.scrollHeight;
+  if (stickToBottom) box.scrollTop = box.scrollHeight;
 }
 
 function autoGrow(el) {
@@ -785,6 +800,7 @@ async function sendChat(text, fromQueue = false) {
   const assistant = { id: uid(), role: "assistant", content: "", streaming: true, at: new Date().toISOString() };
   chat.push(assistant);
   saveChat();
+  stickToBottom = true;
   renderChat();
 
   const history = chat
@@ -1335,6 +1351,7 @@ function renderPresets() {
     .map(
       (p) => `<div class="preset-item">
         <div class="p-info"><strong>${escapeHtml(p.label)}</strong><span>${escapeHtml(p.text)}</span></div>
+        <button class="btn small-btn" type="button" data-preset-edit="${escapeHtml(p.id)}">${escapeHtml(t("编辑"))}</button>
         <button class="btn small-btn danger" type="button" data-preset-del="${escapeHtml(p.id)}">${escapeHtml(t("删"))}</button>
       </div>`
     )
@@ -1342,9 +1359,20 @@ function renderPresets() {
   box.querySelectorAll("[data-preset-del]").forEach((b) =>
     b.addEventListener("click", () => {
       settings.presets = (settings.presets || []).filter((p) => p.id !== b.dataset.presetDel);
+      if (editingPresetId === b.dataset.presetDel) editingPresetId = null;
       saveSettings();
       renderPresets();
       renderQuickChips();
+    })
+  );
+  box.querySelectorAll("[data-preset-edit]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const p = (settings.presets || []).find((x) => x.id === b.dataset.presetEdit);
+      if (!p) return;
+      editingPresetId = p.id;
+      $("#presetLabel").value = p.label;
+      $("#presetText").value = p.text;
+      $("#presetLabel").focus();
     })
   );
 }
@@ -2313,19 +2341,44 @@ function bind() {
       closeSheet();
       closeSessions();
     }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      switchTab("chat");
+      $("#chatInput").focus();
+    }
   });
 
   $("#presetAdd").addEventListener("click", () => {
     const label = $("#presetLabel").value.trim();
     const text = $("#presetText").value.trim();
     if (!label || !text) return;
-    settings.presets = [...(settings.presets || []), { id: uid(), label: label.slice(0, 20), text: text.slice(0, 500) }];
+    const beingEdited = editingPresetId;
+    if (beingEdited) {
+      settings.presets = (settings.presets || []).map((p) =>
+        p.id === beingEdited ? { ...p, label: label.slice(0, 20), text: text.slice(0, 500) } : p
+      );
+      editingPresetId = null;
+    } else {
+      settings.presets = [...(settings.presets || []), { id: uid(), label: label.slice(0, 20), text: text.slice(0, 500) }];
+    }
     saveSettings();
     $("#presetLabel").value = "";
     $("#presetText").value = "";
     renderPresets();
     renderQuickChips();
     toast(t("已添加指令"));
+  });
+
+  const chatBox = $("#chatMessages");
+  chatBox.addEventListener("scroll", () => {
+    const nearBottom = chatBox.scrollHeight - chatBox.scrollTop - chatBox.clientHeight < 80;
+    stickToBottom = nearBottom;
+    $("#jumpBottom").classList.toggle("hidden", nearBottom);
+  });
+  $("#jumpBottom").addEventListener("click", () => {
+    stickToBottom = true;
+    chatBox.scrollTop = chatBox.scrollHeight;
+    $("#jumpBottom").classList.add("hidden");
   });
   $("#petPostcard").addEventListener("click", sharePostcard);
 
