@@ -18,7 +18,14 @@ const DEFAULTS = {
   characterId: "",
   lang: "zh",
   tts: false,
+  presets: [],
 };
+
+const DEFAULT_PRESETS = [
+  { id: "default-who", labelKey: "你是谁", text: "你是谁？介绍一下你自己" },
+  { id: "default-code", labelKey: "写段代码", text: "帮我写一段示例代码" },
+  { id: "default-what", labelKey: "能做什么", text: "今天可以让你帮我做什么？" },
+];
 
 function t(key, ...args) {
   const dict = { ...(DICT[settings.lang] || {}), ...(EXTRA[settings.lang] || {}) };
@@ -183,6 +190,7 @@ function loadSettings() {
   try {
     const merged = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(STORE_KEY) || "{}") };
     if (!Array.isArray(merged.plugins)) merged.plugins = [];
+    if (!Array.isArray(merged.presets)) merged.presets = [];
     return merged;
   } catch {
     return { ...DEFAULTS };
@@ -392,17 +400,36 @@ function messageNode(m) {
     actions.className = "msg-actions";
     actions.innerHTML =
       `<button type="button" data-act="copy">${escapeHtml(t("复制"))}</button>` +
-      (m.role === "assistant" ? `<button type="button" data-act="regen">${escapeHtml(t("重新生成"))}</button>` : "");
+      (m.role === "assistant"
+        ? `<button type="button" data-act="regen">${escapeHtml(t("重新生成"))}</button>`
+        : `<button type="button" data-act="edit">${escapeHtml(t("编辑"))}</button>`);
     actions.querySelector('[data-act="copy"]').addEventListener("click", async () => {
       await copyText(m.content);
       toast(t("已复制"));
     });
     const regen = actions.querySelector('[data-act="regen"]');
     if (regen) regen.addEventListener("click", () => regenerateFrom(m.id));
+    const edit = actions.querySelector('[data-act="edit"]');
+    if (edit) edit.addEventListener("click", () => editUserMessage(m.id));
     wrap.appendChild(actions);
   }
   row.append(avatar, wrap);
   return row;
+}
+
+function editUserMessage(messageId) {
+  if (busyChat) return;
+  const idx = chat.findIndex((m) => m.id === messageId);
+  if (idx < 0) return;
+  const text = chat[idx].content;
+  chat.splice(idx);
+  saveChat();
+  renderChat();
+  const input = $("#chatInput");
+  input.value = text;
+  autoGrow(input);
+  input.focus();
+  switchTab("chat");
 }
 
 function regenerateFrom(assistantId) {
@@ -1045,6 +1072,52 @@ function showMemory() {
   );
 }
 
+/* ───────────── 快捷指令 ───────────── */
+
+function allPresets() {
+  return [
+    ...DEFAULT_PRESETS.map((p) => ({ id: p.id, label: t(p.labelKey), text: p.text, builtin: true })),
+    ...(settings.presets || []).map((p) => ({ id: p.id, label: p.label, text: p.text })),
+  ];
+}
+
+function renderQuickChips() {
+  const box = $("#quickChips");
+  if (!box) return;
+  const items = allPresets();
+  box.innerHTML = items
+    .map((i) => `<button type="button" data-prompt-id="${escapeHtml(i.id)}">${escapeHtml(i.label)}</button>`)
+    .join("");
+  box.querySelectorAll("[data-prompt-id]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const item = items.find((x) => x.id === b.dataset.promptId);
+      if (item) sendChat(item.text);
+    })
+  );
+}
+
+function renderPresets() {
+  const box = $("#presetList");
+  if (!box) return;
+  const list = settings.presets || [];
+  box.innerHTML = list
+    .map(
+      (p) => `<div class="preset-item">
+        <div class="p-info"><strong>${escapeHtml(p.label)}</strong><span>${escapeHtml(p.text)}</span></div>
+        <button class="btn small-btn danger" type="button" data-preset-del="${escapeHtml(p.id)}">${escapeHtml(t("删"))}</button>
+      </div>`
+    )
+    .join("");
+  box.querySelectorAll("[data-preset-del]").forEach((b) =>
+    b.addEventListener("click", () => {
+      settings.presets = (settings.presets || []).filter((p) => p.id !== b.dataset.presetDel);
+      saveSettings();
+      renderPresets();
+      renderQuickChips();
+    })
+  );
+}
+
 /* ───────────── 插件市场 ───────────── */
 
 function renderPlugins() {
@@ -1352,6 +1425,136 @@ async function shareReplay() {
   } catch (error) {
     toast(t("生成失败：{0}", error.message));
   }
+}
+
+/* ───────────── 伙伴明信片 ───────────── */
+
+async function sharePostcard() {
+  const W = 720;
+  const H = 960;
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, "#171a3d");
+  bg.addColorStop(0.55, "#0a0c18");
+  bg.addColorStop(1, "#071521");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+  const glow = (x, y, r, color) => {
+    const rg = ctx.createRadialGradient(x, y, 0, x, y, r);
+    rg.addColorStop(0, color);
+    rg.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = rg;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  glow(360, 340, 300, "rgba(139,124,255,0.42)");
+  glow(640, 140, 220, "rgba(34,211,238,0.2)");
+  // stars
+  for (let i = 0; i < 60; i += 1) {
+    const x = Math.floor(Math.random() * W);
+    const y = Math.floor(Math.random() * H);
+    const r = Math.random() * 1.8 + 0.4;
+    ctx.fillStyle = `rgba(255,255,255,${0.18 + Math.random() * 0.45})`;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const font = "'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif";
+  // pet face
+  const cx = 360;
+  const cy = 400;
+  const coreGrad = ctx.createLinearGradient(cx - 110, cy - 110, cx + 110, cy + 110);
+  coreGrad.addColorStop(0, "#a78bfa");
+  coreGrad.addColorStop(1, "#22d3ee");
+  ctx.fillStyle = coreGrad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 108, 0, Math.PI * 2);
+  ctx.fill();
+  // eyes
+  ctx.fillStyle = "#0c1020";
+  ctx.beginPath();
+  ctx.ellipse(cx - 34, cy - 12, 9, 15, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(cx + 34, cy - 12, 9, 15, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // smile
+  ctx.strokeStyle = "#0c1020";
+  ctx.lineWidth = 7;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.arc(cx, cy + 12, 26, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.stroke();
+  // highlight
+  ctx.fillStyle = "rgba(255,255,255,0.35)";
+  ctx.beginPath();
+  ctx.ellipse(cx - 42, cy - 52, 26, 14, -0.5, 0, Math.PI * 2);
+  ctx.fill();
+  // orbit dots
+  [[cx - 150, cy - 70, 8], [cx + 158, cy + 40, 10], [cx + 96, cy + 150, 6]].forEach(([x, y, r]) => {
+    ctx.fillStyle = "#e9d5ff";
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // title
+  ctx.textBaseline = "top";
+  ctx.fillStyle = "rgba(255,255,255,0.95)";
+  ctx.font = `700 36px ${font}`;
+  ctx.fillText("来自小粒的明信片", 56, 92);
+  ctx.fillStyle = "rgba(255,255,255,0.5)";
+  ctx.font = `500 18px ${font}`;
+  ctx.fillText("Particle-1 Pocket · 口袋里的桌宠伙伴", 56, 146);
+
+  // message bubble text: use last companion bubble text, fallback line
+  let message = ($("#companionBubble")?.innerText || "").trim();
+  if (!message) message = t("我在这儿呢。想聊天，还是只想发会儿呆？");
+  message = message.replace(/\s+/g, " ").slice(0, 120);
+  ctx.font = `500 22px ${font}`;
+  const lines = wrapCanvasText(ctx, message, W - 160, 4);
+  const boxH = 44 + lines.length * 34;
+  const by = 640;
+  ctx.fillStyle = "rgba(255,255,255,0.07)";
+  ctx.beginPath();
+  ctx.roundRect(56, by, W - 112, boxH, 22);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.12)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = "rgba(255,255,255,0.92)";
+  ctx.font = `500 22px ${font}`;
+  lines.forEach((line, i) => ctx.fillText(line, 82, by + 24 + i * 34));
+
+  ctx.fillStyle = "rgba(255,255,255,0.45)";
+  ctx.font = `500 17px ${font}`;
+  ctx.fillText(`${new Date().toLocaleDateString(settings.lang === "zh" ? "zh-CN" : settings.lang)} · Particle-1 · 由 Particle AI 创造`, 56, H - 64);
+
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!blob) {
+    toast(t("生成失败：{0}", "canvas"));
+    return;
+  }
+  const file = new File([blob], `particle-postcard-${Date.now()}.png`, { type: "image/png" });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: "来自小粒的明信片" });
+      return;
+    }
+  } catch {
+    // 取消分享或环境不支持，回退下载
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast(t("明信片已生成"));
 }
 
 /* ───────────── 分享卡片 ───────────── */
@@ -1710,6 +1913,8 @@ function fillSettings() {
   $("#ttsSwitch").setAttribute("aria-checked", String(Boolean(settings.tts)));
   renderPlugins();
   renderPluginChips();
+  renderQuickChips();
+  renderPresets();
   updateCharacterChip();
   renderLangGrid();
   refreshModePill();
@@ -1723,6 +1928,8 @@ function refreshDynamicUI() {
   renderRemote();
   renderPlugins();
   renderPluginChips();
+  renderQuickChips();
+  renderPresets();
   renderCharList();
   updateCharacterChip();
   renderQueue();
@@ -1821,13 +2028,21 @@ function bind() {
   $("#shareBtn").addEventListener("click", exportConversation);
   useVoiceInput();
 
-  $$("#quickChips button").forEach((b) =>
-    b.addEventListener("click", () => {
-      sendChat(b.dataset.say);
-    })
-  );
-
   $("#modePill").addEventListener("click", () => switchTab("settings"));
+
+  $("#presetAdd").addEventListener("click", () => {
+    const label = $("#presetLabel").value.trim();
+    const text = $("#presetText").value.trim();
+    if (!label || !text) return;
+    settings.presets = [...(settings.presets || []), { id: uid(), label: label.slice(0, 20), text: text.slice(0, 500) }];
+    saveSettings();
+    $("#presetLabel").value = "";
+    $("#presetText").value = "";
+    renderPresets();
+    renderQuickChips();
+    toast(t("已添加指令"));
+  });
+  $("#petPostcard").addEventListener("click", sharePostcard);
 
   const hiveForm = $("#hiveForm");
   const hiveInput = $("#hiveInput");

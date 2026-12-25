@@ -146,6 +146,7 @@
           <div class="companion-actions">
             <button class="btn" id="petPat" type="button" data-i18n="摸摸头">摸摸头</button>
             <button class="btn" id="petMemoryBtn" type="button" data-i18n="它记得什么">它记得什么</button>
+            <button class="btn" id="petPostcard" type="button" data-i18n="寄张明信片">寄张明信片</button>
           </div>
           <form class="composer-box companion-input" id="companionForm">
             <textarea id="companionInput" rows="1" placeholder="和小粒说点什么…" autocomplete="off" data-i18n-placeholder="和小粒说点什么…"></textarea>
@@ -225,6 +226,18 @@
         </div>
 
         <div class="card">
+          <h3 data-i18n="快捷指令">快捷指令</h3>
+          <div class="preset-list" id="presetList"></div>
+          <div class="mcp-form">
+            <input id="presetLabel" type="text" placeholder="指令名称，例如 总结" spellcheck="false" data-i18n-placeholder="指令名称，例如 总结">
+            <input id="presetText" type="text" placeholder="指令内容" spellcheck="false" data-i18n-placeholder="指令内容">
+            <div class="actions wrap">
+              <button class="btn primary small-btn" id="presetAdd" type="button" data-i18n="添加指令">添加指令</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
           <h3 data-i18n="插件市场">插件市场</h3>
           <p class="muted small" data-i18n="装上的插件会叠加到对话的系统提示词里，随时可以卸下。">装上的插件会叠加到对话的系统提示词里，随时可以卸下。</p>
           <div class="plugin-grid" id="pluginGrid"></div>
@@ -294,7 +307,7 @@
           <div class="replay-result hidden" id="replayResult"></div>
         </div>
 
-        <p class="footer-note"><span data-i18n="Particle-1 · 由 Particle AI 创造 ·">Particle-1 · 由 Particle AI 创造 ·</span> <span id="appVersion">v0.8.0</span></p>
+        <p class="footer-note"><span data-i18n="Particle-1 · 由 Particle AI 创造 ·">Particle-1 · 由 Particle AI 创造 ·</span> <span id="appVersion">v0.9.0</span></p>
       </section>
     </main>
 
