@@ -53,7 +53,7 @@
 | Agent Hive 蜂巢 | 三个席位（主控 Particle-1 / 编码 Particle-Code / 侦察 Particle-Scout）放到蜂巢地图上：**分工协作**各出所长再由主控收束，或**独立思考**各答各的；每个席位独立流式输出，接模型后真正调用上游 |
 | Companion 伙伴 | 全屏星空房间里的桌宠「小粒」：会浮动、眨眼、被摸头会弹跳回应；聊天记忆（摸头次数、最近对话）只存在本机 |
 | 插件市场 | 5 个可装卸的技能包（代码审查 / 周报助手 / 翻译官 / 费曼老师 / 任务拆解），装上后自动叠加到对话与伙伴的系统提示词，对话页会显示已启用标记 |
-| MCP 服务器 | 管理本地 stdio MCP 服务器：增删、测试连接（走 `initialize → notifications/initialized → tools/list`），返回服务器信息和工具列表；自带一个示例服务器 `mcp/demo-server.mjs`（echo / add / now） |
+| MCP 服务器 | 管理本地 stdio MCP 服务器：增删、测试连接（走 `initialize → notifications/initialized → tools/list`），返回服务器信息和工具列表；**OpenAI 兼容模式下会把已启用服务器的工具自动暴露给模型并执行 tool call 循环**（上限 5 个服务器 / 40 个工具 / 4 轮）；自带一个示例服务器 `mcp/demo-server.mjs`（echo / add / now） |
 | Tavern 角色卡 | 兼容 SillyTavern v2 角色卡 JSON：导入 / 导出 / 新建角色，切换后角色设定会作为系统提示词、开场白自动进入对话；角色只存在本机 |
 | 分享卡片 | 用 Canvas 生成 720×960 的渐变分享卡片 PNG，优先调用系统分享，不支持就下载 |
 | 加密回放 | 对话用 AES-GCM 在浏览器本地加密后上传，链接为 `/replay.html#<id>.<key>`；密钥放在 URL fragment 里不会发给服务器，回放页在浏览器本地解密展示 |
@@ -62,7 +62,7 @@
 | 双频道 | **演示模式**开箱即用（本地脚本回复，界面和流式都是真的）；**OpenAI 兼容**接任意 `/chat/completions` 接口 |
 | 六种语言 | 简体中文 · English · 日本語 · 한국어 · Русский · Español，在设置顶部一键切换，静态界面与动态提示一起翻译 |
 | 可安装 PWA | 自带 manifest、192/512 PNG 图标与 Service Worker；设置里有「安装到主屏」按钮（支持自动安装时弹出系统提示，否则提示从浏览器菜单添加） |
-| 个性化 | 6 种强调色、深浅主题、系统提示词自定义、Particle 小人头像 |
+| 个性化 | 6 种强调色、深色 / 浅色 / 跟随系统主题、系统提示词自定义、Particle 小人头像 |
 | 局域网配对 | 默认只监听 `127.0.0.1`；加 `--lan` 才开放局域网，并强制要求配对 token |
 
 ## 快速开始
@@ -100,10 +100,13 @@ npm run pocket       # 另开一个终端，加入共享会话（可选）
 ## 测试
 
 ```bash
-npm test   # 启动临时网关，冒烟检查 health / 静态页 / 蜂巢 / 流式对话 / 共享会话 / MCP / 加密回放
+npm test   # 冒烟测试 + 六语言文案覆盖检查
 ```
 
-CI（`.github/workflows/ci.yml`）会在每次 push 与 pull request 上执行语法检查和同一套冒烟测试。
+- `tests/smoke.mjs`：启动临时网关，检查 health / 静态页 / 蜂巢 / 流式对话 / 共享会话 / MCP 连接与工具调用（用本地 mock 上游）/ 加密回放。
+- `tests/i18n-coverage.mjs`：校验 `index.html` 中所有 `data-i18n*` 文案在五种非中文语言里都有非空翻译。
+
+CI（`.github/workflows/ci.yml`）会在每次 push 与 pull request 上执行语法检查和 `npm test`。
 
 ## 命令行参数
 

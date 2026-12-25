@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -19,6 +20,55 @@ function check(name, ok, detail = "") {
     failures += 1;
     console.log(`✗ ${name}${detail ? ` — ${detail}` : ""}`);
   }
+}
+
+function startMockUpstream() {
+  const server = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => {
+      let payload = {};
+      try {
+        payload = JSON.parse(raw || "{}");
+      } catch {
+        payload = {};
+      }
+      const messages = payload.messages || [];
+      const toolResult = messages.find((m) => m.role === "tool");
+      const toolName = payload.tools?.[0]?.function?.name;
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const send = (obj) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
+      if (toolName && !toolResult) {
+        send({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: "call_1",
+                    type: "function",
+                    function: { name: toolName, arguments: JSON.stringify({ text: "ping" }) },
+                  },
+                ],
+              },
+            },
+          ],
+        });
+      } else {
+        send({
+          choices: [
+            { delta: { content: toolResult ? `工具结果：${toolResult.content}` : "无需工具" } },
+          ],
+        });
+      }
+      res.write("data: [DONE]\n\n");
+      res.end();
+    });
+  });
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve({ server, port: server.address().port }));
+  });
 }
 
 async function waitForHealth() {
@@ -59,6 +109,7 @@ async function readSse(res) {
   return events;
 }
 
+let mock;
 try {
   const health = await waitForHealth();
   check("health endpoint", health.ok === true && health.name === "particle-pocket");
@@ -102,6 +153,31 @@ try {
   ).json();
   check("mcp test", mcpTest.ok === true && mcpTest.tools?.length === 3, JSON.stringify(mcpTest).slice(0, 80));
 
+  await fetch(`${base}/api/mcp`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      servers: [{ id: "demo", name: "demo", command: "node", args: ["mcp/demo-server.mjs"], enabled: true }],
+    }),
+  });
+  mock = await startMockUpstream();
+  const toolRes = await fetch(`${base}/api/chat`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      messages: [{ role: "user", content: "echo ping" }],
+      channel: { mode: "openai", baseUrl: `http://127.0.0.1:${mock.port}/v1`, apiKey: "test-key", model: "mock" },
+    }),
+  });
+  const toolEvents = await readSse(toolRes);
+  const toolText = toolEvents.map((e) => e.delta || "").join("");
+  check("mcp tool calling roundtrip", toolText.includes("工具结果：ping"), toolText.slice(0, 80));
+  await fetch(`${base}/api/mcp`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ servers: [] }),
+  });
+
   const replayPost = await (
     await fetch(`${base}/api/replay`, {
       method: "POST",
@@ -118,6 +194,7 @@ try {
   failures += 1;
   console.error("smoke test crashed:", error);
 } finally {
+  if (mock) mock.server.close();
   child.kill();
 }
 

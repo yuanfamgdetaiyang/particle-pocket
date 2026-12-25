@@ -236,11 +236,19 @@ function effectiveSystem() {
   return [base, ...extras].join("\n\n");
 }
 
+function resolvedTheme() {
+  if (settings.theme === "system") {
+    return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+  }
+  return settings.theme === "light" ? "light" : "dark";
+}
+
 function applyTheme() {
-  document.documentElement.dataset.theme = settings.theme;
+  const theme = resolvedTheme();
+  document.documentElement.dataset.theme = theme;
   document.documentElement.dataset.accent = settings.accent;
   const meta = $('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", settings.theme === "light" ? "#f4f5fb" : "#0b0d14");
+  if (meta) meta.setAttribute("content", theme === "light" ? "#f4f5fb" : "#0b0d14");
 }
 
 const toastTimer = { id: null };
@@ -2082,6 +2090,12 @@ function boot() {
     .catch(() => {});
 
   if (settings.gateway) connectRemote(true);
+
+  if (window.matchMedia) {
+    window.matchMedia("(prefers-color-scheme: light)").addEventListener?.("change", () => {
+      if (settings.theme === "system") applyTheme();
+    });
+  }
 
   const initialTab = location.hash.replace("#", "");
   if (["chat", "hive", "companion", "pc", "settings"].includes(initialTab)) switchTab(initialTab);

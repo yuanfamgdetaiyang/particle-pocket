@@ -414,7 +414,12 @@ async function handleChat(req, res, body) {
   if (body.channel && !body.channel.apiKey && config.apiKey) channel.apiKey = config.apiKey;
   openSse(res);
   try {
-    await streamReply(channel, messages, (delta) => sseWrite(res, { delta }), channel.system);
+    const hasMcp = (config.mcpServers || []).some((s) => s.enabled !== false);
+    if (channel.mode === "openai" && hasMcp) {
+      await streamWithMcpTools(channel, messages, (delta) => sseWrite(res, { delta }));
+    } else {
+      await streamReply(channel, messages, (delta) => sseWrite(res, { delta }), channel.system);
+    }
     sseWrite(res, { done: true });
   } catch (error) {
     sseWrite(res, { error: error?.message || String(error) });
@@ -550,10 +555,246 @@ function testMcpServer(server) {
       params: {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "particle-pocket", version: "0.7.0" },
+        clientInfo: { name: "particle-pocket", version: "0.8.0" },
       },
     });
   });
+}
+
+function createMcpClient(server) {
+  const rawCommand = String(server?.command || "").trim();
+  if (!rawCommand) throw new Error("缺少启动命令");
+  const args = Array.isArray(server?.args) ? server.args.map(String) : [];
+  const command = rawCommand === "node" ? process.execPath : rawCommand;
+  const child = spawn(command, args, { cwd: __dirname, stdio: ["pipe", "pipe", "pipe"] });
+  let nextId = 1;
+  const pending = new Map();
+  let buffer = "";
+  const failAll = (error) => {
+    for (const entry of pending.values()) {
+      clearTimeout(entry.timer);
+      entry.reject(error);
+    }
+    pending.clear();
+  };
+  child.on("error", (error) => failAll(error));
+  child.on("exit", (code) => failAll(new Error(`MCP 进程退出 (${code})`)));
+  child.stderr.on("data", () => {
+    // 保留输出避免管道阻塞
+  });
+  child.stdout.on("data", (chunk) => {
+    buffer += chunk.toString();
+    let idx;
+    while ((idx = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, idx).trim();
+      buffer = buffer.slice(idx + 1);
+      if (!line) continue;
+      let msg;
+      try {
+        msg = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (msg.id !== undefined && pending.has(msg.id)) {
+        const entry = pending.get(msg.id);
+        pending.delete(msg.id);
+        clearTimeout(entry.timer);
+        if (msg.error) entry.reject(new Error(msg.error.message || "MCP 错误"));
+        else entry.resolve(msg.result || {});
+      }
+    }
+  });
+  const request = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      const id = nextId++;
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error("MCP 请求超时"));
+      }, 12000);
+      pending.set(id, { resolve, reject, timer });
+      child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+    });
+  const notify = (method) => {
+    try {
+      child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method }) + "\n");
+    } catch {
+      // stdin 已关闭
+    }
+  };
+  const ready = (async () => {
+    await request("initialize", {
+      protocolVersion: "2024-11-05",
+      capabilities: {},
+      clientInfo: { name: "particle-pocket", version: "0.8.0" },
+    });
+    notify("notifications/initialized");
+  })();
+  return {
+    ready,
+    async listTools() {
+      return (await request("tools/list", {})).tools || [];
+    },
+    async callTool(name, callArgs) {
+      return await request("tools/call", { name, arguments: callArgs || {} });
+    },
+    close() {
+      try {
+        child.kill();
+      } catch {
+        // 已退出
+      }
+    },
+  };
+}
+
+function extractToolText(result) {
+  if (!result) return "";
+  const parts = Array.isArray(result.content) ? result.content : [];
+  const texts = parts.filter((p) => p && p.type === "text" && typeof p.text === "string").map((p) => p.text);
+  if (texts.length) return texts.join("\n");
+  try {
+    return JSON.stringify(result).slice(0, 4000);
+  } catch {
+    return String(result);
+  }
+}
+
+async function runUpstreamTurn(channel, messages, tools, onDelta) {
+  const base = String(channel.baseUrl || "").replace(/\/+$/, "");
+  if (!base) throw new Error("没有填写 Base URL");
+  if (!channel.apiKey) throw new Error("没有填写 API Key");
+  const body = {
+    model: channel.model || "deepseek-chat",
+    stream: true,
+    messages: [{ role: "system", content: channel.system || DEFAULT_CONFIG.system }, ...messages],
+  };
+  if (tools.length) body.tools = tools;
+  const res = await fetch(`${base}/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${channel.apiKey}` },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok || !res.body) {
+    const detail = (await res.text().catch(() => "")).slice(0, 300);
+    throw new Error(`上游返回 ${res.status}${detail ? `：${detail}` : ""}`);
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let content = "";
+  const calls = new Map();
+  const handleData = (data) => {
+    if (data === "[DONE]") return;
+    let json;
+    try {
+      json = JSON.parse(data);
+    } catch {
+      return;
+    }
+    const delta = json.choices?.[0]?.delta;
+    if (!delta) return;
+    if (delta.content) {
+      content += delta.content;
+      onDelta(delta.content);
+    }
+    if (Array.isArray(delta.tool_calls)) {
+      for (const part of delta.tool_calls) {
+        const index = part.index ?? 0;
+        let entry = calls.get(index);
+        if (!entry) {
+          entry = { id: "", name: "", arguments: "" };
+          calls.set(index, entry);
+        }
+        if (part.id) entry.id = part.id;
+        if (part.function?.name) entry.name += part.function.name;
+        if (part.function?.arguments) entry.arguments += part.function.arguments;
+      }
+    }
+  };
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let idx;
+    while ((idx = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, idx).trim();
+      buffer = buffer.slice(idx + 1);
+      if (!line.startsWith("data:")) continue;
+      handleData(line.slice(5).trim());
+    }
+  }
+  return { content, toolCalls: [...calls.values()].filter((c) => c.name) };
+}
+
+async function streamWithMcpTools(channel, messages, onDelta) {
+  const clients = [];
+  const toolMap = new Map();
+  const tools = [];
+  try {
+    const servers = (config.mcpServers || []).filter((s) => s.enabled !== false).slice(0, 5);
+    for (const server of servers) {
+      let client;
+      try {
+        client = createMcpClient(server);
+        await client.ready;
+        clients.push(client);
+        const listed = await client.listTools();
+        for (const tool of listed) {
+          if (tools.length >= 40) break;
+          const safe = String(server.name || "mcp").replace(/[^a-zA-Z0-9_-]/g, "_");
+          const exposed = `${safe}__${tool.name}`.slice(0, 64);
+          toolMap.set(exposed, { client, tool: tool.name });
+          tools.push({
+            type: "function",
+            function: {
+              name: exposed,
+              description: tool.description || "",
+              parameters: tool.inputSchema || { type: "object", properties: {} },
+            },
+          });
+        }
+      } catch {
+        if (client) client.close();
+      }
+    }
+    const working = [...messages];
+    for (let round = 0; round < 4; round += 1) {
+      const { content, toolCalls } = await runUpstreamTurn(channel, working, tools, onDelta);
+      if (!toolCalls.length) return content;
+      working.push({
+        role: "assistant",
+        content: content || null,
+        tool_calls: toolCalls.map((tc) => ({
+          id: tc.id || `call_${round}_${tc.name}`,
+          type: "function",
+          function: { name: tc.name, arguments: tc.arguments || "{}" },
+        })),
+      });
+      for (const tc of toolCalls) {
+        const target = toolMap.get(tc.name);
+        let resultText;
+        if (!target) {
+          resultText = `未知工具：${tc.name}`;
+        } else {
+          try {
+            let parsed = {};
+            try {
+              parsed = JSON.parse(tc.arguments || "{}");
+            } catch {
+              parsed = {};
+            }
+            resultText = extractToolText(await target.client.callTool(target.tool, parsed));
+          } catch (error) {
+            resultText = `工具调用失败：${error.message}`;
+          }
+        }
+        working.push({ role: "tool", tool_call_id: tc.id || `call_${round}_${tc.name}`, content: resultText });
+      }
+    }
+    return "";
+  } finally {
+    for (const client of clients) client.close();
+  }
 }
 
 async function handleApi(req, res, url) {
@@ -587,7 +828,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       ok: true,
       name: "particle-pocket",
-      version: "0.7.0",
+      version: "0.8.0",
       mode: config.mode,
       tokenRequired: Boolean(TOKEN),
       host: HOST,
