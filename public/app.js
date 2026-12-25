@@ -99,7 +99,10 @@ function loadSessionsStore() {
   try {
     const data = JSON.parse(localStorage.getItem(SESSIONS_KEY) || "null");
     if (data && Array.isArray(data.list) && data.list.length) {
-      for (const s of data.list) if (!Array.isArray(s.messages)) s.messages = [];
+      for (const s of data.list) {
+        if (!Array.isArray(s.messages)) s.messages = [];
+        if (typeof s.draft !== "string") s.draft = "";
+      }
       return data;
     }
   } catch {
@@ -115,6 +118,7 @@ function loadSessionsStore() {
     id: newId(),
     title: "新对话",
     messages: Array.isArray(legacy) ? legacy.slice(-80) : [],
+    draft: "",
     updatedAt: new Date().toISOString(),
   };
   const store = { activeId: first.id, list: [first] };
@@ -151,6 +155,41 @@ let hiveRunning = false;
 let hiveAbort = null;
 let hiveEntries = [];
 let lastHiveTask = "";
+const HIVE_KEY = "p1.hive";
+
+function saveHiveState() {
+  try {
+    localStorage.setItem(
+      HIVE_KEY,
+      JSON.stringify({
+        task: lastHiveTask,
+        entries: hiveEntries.map((e) => ({ agent: e.agent, content: e.content })),
+      })
+    );
+  } catch {
+    // 存储写满时忽略
+  }
+}
+
+function loadHiveState() {
+  try {
+    const data = JSON.parse(localStorage.getItem(HIVE_KEY) || "null");
+    if (data && Array.isArray(data.entries) && data.entries.length) {
+      lastHiveTask = String(data.task || "");
+      hiveEntries = data.entries.map((e) => ({
+        agent: e.agent,
+        status: e.content ? "done" : "waiting",
+        content: String(e.content || ""),
+      }));
+      renderHiveBoard();
+      const states = {};
+      for (const e of hiveEntries) states[e.agent] = e.status === "done" ? "done" : "idle";
+      setHexStates(states);
+    }
+  } catch {
+    // 忽略损坏的缓存
+  }
+}
 const AGENT_META = {
   lead: { name: "Particle-1", role: "主控" },
   coder: { name: "Particle-Code", role: "编码" },
@@ -175,10 +214,12 @@ function loadCompanion() {
     return {
       chats: Array.isArray(data.chats) ? data.chats : [],
       pats: Number(data.pats) || 0,
+      treats: Number(data.treats) || 0,
+      naps: Number(data.naps) || 0,
       lastTalk: data.lastTalk || null,
     };
   } catch {
-    return { chats: [], pats: 0, lastTalk: null };
+    return { chats: [], pats: 0, treats: 0, naps: 0, lastTalk: null };
   }
 }
 function saveCompanion() {
@@ -1154,6 +1195,7 @@ async function runHive(text) {
     hiveAbort = null;
     $("#hiveSend").classList.remove("hidden");
     $("#hiveStop").classList.add("hidden");
+    saveHiveState();
   }
 }
 
@@ -1170,7 +1212,7 @@ function setBubble(text, pop = true) {
 
 function petMood(mood, ms = 1500) {
   const pet = $("#pet");
-  pet.classList.remove("happy", "thinking");
+  pet.classList.remove("happy", "thinking", "sleepy");
   if (mood) pet.classList.add(mood);
   clearTimeout(companionTimer);
   if (mood) companionTimer = setTimeout(() => pet.classList.remove(mood), ms);
@@ -1181,6 +1223,20 @@ function patPet() {
   saveCompanion();
   petMood("happy", 700);
   setBubble(t(PAT_LINES[(companion.pats - 1) % PAT_LINES.length]));
+}
+
+function feedPet() {
+  companion.treats = (companion.treats || 0) + 1;
+  saveCompanion();
+  petMood("happy", 750);
+  setBubble(t("甜甜的，谢谢你。"));
+}
+
+function napPet() {
+  companion.naps = (companion.naps || 0) + 1;
+  saveCompanion();
+  petMood("sleepy", 8000);
+  setBubble(t("晚安，我眯一小会儿…"));
 }
 
 async function talkToPet(text) {
@@ -1242,7 +1298,8 @@ function showMemory() {
   const last = [...companion.chats].reverse().find((c) => c.role === "user");
   const when = companion.lastTalk ? new Date(companion.lastTalk).toLocaleString(settings.lang === "zh" ? "zh-CN" : settings.lang) : t("还没聊过");
   setBubble(
-    t("我记得：你摸过我 **{0}** 次；最近一次说话是 {1}{2}。这些都只存在这台设备里。", pats, when, last ? t("，你说「{3}」", last.content.slice(0, 30)) : "")
+    t("我记得：你摸过我 **{0}** 次；最近一次说话是 {1}{2}。这些都只存在这台设备里。", pats, when, last ? t("，你说「{3}」", last.content.slice(0, 30)) : "") +
+      (companion.treats || companion.naps ? `\n\n🍬 ${companion.treats || 0} · 💤 ${companion.naps || 0}` : "")
   );
 }
 
@@ -1937,9 +1994,13 @@ function switchSession(id) {
   }
   const s = sessionsStore.list.find((x) => x.id === id);
   if (!s) return;
+  activeSessionRecord().draft = $("#chatInput").value;
   sessionsStore.activeId = s.id;
   chat = s.messages;
   localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessionsStore));
+  const input = $("#chatInput");
+  input.value = s.draft || "";
+  autoGrow(input);
   renderChat();
   closeSessions();
   toast(t("已切换到「{0}」", s.title || t("新对话")));
@@ -1950,10 +2011,14 @@ function newSession() {
     toast(t("正在回复中，暂时不能切换会话"));
     return;
   }
-  const s = { id: newId(), title: t("新对话"), messages: [], updatedAt: new Date().toISOString() };
+  activeSessionRecord().draft = $("#chatInput").value;
+  const s = { id: newId(), title: t("新对话"), messages: [], draft: "", updatedAt: new Date().toISOString() };
   sessionsStore.list.unshift(s);
   sessionsStore.activeId = s.id;
   chat = s.messages;
+  const input = $("#chatInput");
+  input.value = "";
+  autoGrow(input);
   saveChat();
   renderChat();
   closeSessions();
@@ -2044,7 +2109,13 @@ function importBackupText(text) {
       saveCharacters();
     }
     if (data.companion && typeof data.companion === "object") {
-      companion = { chats: Array.isArray(data.companion.chats) ? data.companion.chats : [], pats: Number(data.companion.pats) || 0, lastTalk: data.companion.lastTalk || null };
+      companion = {
+        chats: Array.isArray(data.companion.chats) ? data.companion.chats : [],
+        pats: Number(data.companion.pats) || 0,
+        treats: Number(data.companion.treats) || 0,
+        naps: Number(data.companion.naps) || 0,
+        lastTalk: data.companion.lastTalk || null,
+      };
       saveCompanion();
     }
     applyTheme();
@@ -2164,9 +2235,25 @@ function bind() {
     if (!text && !pendingImages.length) return;
     input.value = "";
     autoGrow(input);
+    activeSessionRecord().draft = "";
+    localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessionsStore));
     sendChat(text);
   });
-  input.addEventListener("input", () => autoGrow(input));
+  let draftTimer = null;
+  input.addEventListener("input", () => {
+    autoGrow(input);
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => {
+      activeSessionRecord().draft = input.value;
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessionsStore));
+    }, 250);
+  });
+  input.addEventListener("paste", async (e) => {
+    const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
+    if (!files.length) return;
+    e.preventDefault();
+    await addAttachments(files);
+  });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
@@ -2264,6 +2351,7 @@ function bind() {
   $("#hiveClear").addEventListener("click", () => {
     if (hiveRunning) return;
     hiveEntries = [];
+    localStorage.removeItem(HIVE_KEY);
     setHexStates({});
     renderHiveBoard();
   });
@@ -2283,6 +2371,8 @@ function bind() {
     }
   });
   $("#petPat").addEventListener("click", patPet);
+  $("#petTreat").addEventListener("click", feedPet);
+  $("#petNap").addEventListener("click", napPet);
   $("#petMemoryBtn").addEventListener("click", showMemory);
   const companionForm = $("#companionForm");
   const companionInput = $("#companionInput");
@@ -2486,6 +2576,7 @@ function boot() {
   applySimpleMode();
   initInstall();
   initOfflineBar();
+  loadHiveState();
   loadMcp();
 
   if ("serviceWorker" in navigator) {

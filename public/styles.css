@@ -795,6 +795,20 @@ button { cursor: pointer; }
 }
 .pet.thinking .pet-eyes span { height: 3px; border-radius: 2px; transform: translateY(-4px); }
 .pet.thinking .pet-mouth { width: 9px; height: 9px; border-radius: 50%; }
+.pet.sleepy .pet-eyes span { height: 3px; border-radius: 3px; margin-top: 8px; animation: none; }
+.pet.sleepy .pet-mouth { width: 10px; height: 4px; border-bottom-width: 2px; border-radius: 0 0 6px 6px; }
+.pet.sleepy::after {
+  content: "z z Z";
+  position: absolute;
+  top: 8px;
+  right: 2px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: color-mix(in srgb, var(--accent-2) 80%, #fff);
+  animation: zzz 2.2s ease-in-out infinite;
+}
+@keyframes zzz { 0%, 100% { opacity: 0.35; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-4px); } }
 
 .pet-halo {
   position: absolute;
