@@ -55,7 +55,12 @@
             <button type="button" data-say="今天可以让你帮我做什么？" data-i18n="能做什么">能做什么</button>
           </div>
           <div class="queue-bar hidden" id="queueBar"></div>
+          <div class="attach-row hidden" id="attachPreview"></div>
           <form class="composer-box" id="chatForm">
+            <button class="ghost-btn" id="attachBtn" type="button" aria-label="添加图片" title="添加图片" data-i18n-aria="添加图片" data-i18n-title="添加图片">
+              <svg viewBox="0 0 24 24"><path d="M20 11.5l-7.8 7.8a5 5 0 01-7.1-7.1l8.5-8.5a3.4 3.4 0 014.8 4.8l-8.5 8.5a1.8 1.8 0 01-2.5-2.5l7.1-7.1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <input type="file" id="attachFile" accept="image/*" multiple class="hidden">
             <button class="ghost-btn" id="micBtn" type="button" aria-label="语音输入" title="语音输入" data-i18n-aria="语音输入" data-i18n-title="语音输入">
               <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 11a7 7 0 0014 0M12 18v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
             </button>
@@ -228,10 +233,12 @@
             <span data-i18n="系统提示词">系统提示词</span>
             <textarea id="cfgSystem" rows="3" placeholder="留空则使用默认的 Particle-1 人设" data-i18n-placeholder="留空则使用默认的 Particle-1 人设"></textarea>
           </label>
-          <div class="actions">
+          <div class="actions wrap">
             <button class="btn primary" id="cfgSave" type="button" data-i18n="保存设置">保存设置</button>
+            <button class="btn" id="cfgTest" type="button" data-i18n="测试连接">测试连接</button>
             <span class="muted small" id="cfgSaved"></span>
           </div>
+          <div class="test-result small" id="cfgTestResult"></div>
         </div>
 
         <div class="card">
@@ -316,7 +323,7 @@
           <div class="replay-result hidden" id="replayResult"></div>
         </div>
 
-        <p class="footer-note"><span data-i18n="Particle-1 · 由 Particle AI 创造 ·">Particle-1 · 由 Particle AI 创造 ·</span> <span id="appVersion">v0.11.0</span></p>
+        <p class="footer-note"><span data-i18n="Particle-1 · 由 Particle AI 创造 ·">Particle-1 · 由 Particle AI 创造 ·</span> <span id="appVersion">v0.12.0</span></p>
       </section>
     </main>
 
@@ -388,6 +395,8 @@
       </div>
     </div>
   </div>
+
+  <div class="offline-bar hidden" id="offlineBar" data-i18n="当前离线，部分功能不可用">当前离线，部分功能不可用</div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 

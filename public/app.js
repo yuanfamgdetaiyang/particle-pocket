@@ -144,6 +144,7 @@ let busyRemote = false;
 let currentChatAbort = null;
 let chatQueue = [];
 let flushNext = null;
+let pendingImages = [];
 
 let hiveMode = "split";
 let hiveRunning = false;
@@ -388,7 +389,11 @@ function messageNode(m) {
   wrap.className = "msg-wrap";
   const bubble = document.createElement("div");
   bubble.className = "bubble" + (m.streaming ? " streaming" : "");
-  bubble.innerHTML = renderMarkdown(m.content);
+  const imgsHtml =
+    Array.isArray(m.images) && m.images.length
+      ? `<div class="bubble-imgs">${m.images.map((src) => `<img class="bubble-img" src="${escapeHtml(src)}" alt="">`).join("")}</div>`
+      : "";
+  bubble.innerHTML = imgsHtml + renderMarkdown(m.content);
   wrap.appendChild(bubble);
   if (m.at) {
     const t = document.createElement("div");
@@ -423,9 +428,14 @@ function editUserMessage(messageId) {
   const idx = chat.findIndex((m) => m.id === messageId);
   if (idx < 0) return;
   const text = chat[idx].content;
+  const restoredImages = Array.isArray(chat[idx].images) ? chat[idx].images.map((url) => ({ id: uid(), dataUrl: url })) : [];
   chat.splice(idx);
   saveChat();
   renderChat();
+  if (restoredImages.length) {
+    pendingImages = restoredImages;
+    renderAttachPreview();
+  }
   const input = $("#chatInput");
   input.value = text;
   autoGrow(input);
@@ -581,7 +591,8 @@ async function exportConversation() {
   }
   const lines = ["# Particle-1 对话记录", "", `导出时间：${new Date().toLocaleString("zh-CN")}`, ""];
   for (const m of chat) {
-    lines.push(`## ${m.role === "user" ? "你" : "Particle-1"}`, "", m.content, "");
+    const imageNote = Array.isArray(m.images) && m.images.length ? `\n\n_[图片 ${m.images.length} 张]_` : "";
+    lines.push(`## ${m.role === "user" ? "你" : "Particle-1"}`, "", (m.content || "") + imageNote, "");
   }
   const file = new File([lines.join("\n")], `particle-1-chat-${Date.now()}.md`, {
     type: "text/markdown",
@@ -603,6 +614,111 @@ async function exportConversation() {
   toast(t("已导出 Markdown"));
 }
 
+function fileToScaledDataUrl(file, maxSide = 768) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("read failed"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        let width = img.width;
+        let height = img.height;
+        const scale = Math.min(1, maxSide / Math.max(width, height));
+        width = Math.round(width * scale);
+        height = Math.round(height * scale);
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", 0.78));
+      };
+      img.onerror = () => reject(new Error("decode failed"));
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function renderAttachPreview() {
+  const row = $("#attachPreview");
+  if (!row) return;
+  if (!pendingImages.length) {
+    row.classList.add("hidden");
+    row.innerHTML = "";
+    return;
+  }
+  row.classList.remove("hidden");
+  row.innerHTML = pendingImages
+    .map(
+      (p) =>
+        `<div class="attach-thumb"><img src="${escapeHtml(p.dataUrl)}" alt=""><button type="button" data-attach-remove="${p.id}" aria-label="×">×</button></div>`
+    )
+    .join("");
+  row.querySelectorAll("[data-attach-remove]").forEach((b) =>
+    b.addEventListener("click", () => {
+      pendingImages = pendingImages.filter((p) => p.id !== b.dataset.attachRemove);
+      renderAttachPreview();
+    })
+  );
+}
+
+async function addAttachments(files) {
+  for (const file of [...files].slice(0, 3)) {
+    if (pendingImages.length >= 3) break;
+    if (!file.type.startsWith("image/")) continue;
+    try {
+      const dataUrl = await fileToScaledDataUrl(file);
+      pendingImages.push({ id: uid(), dataUrl });
+    } catch {
+      // 跳过无法读取的图片
+    }
+  }
+  renderAttachPreview();
+}
+
+async function testChannel() {
+  const out = $("#cfgTestResult");
+  out.className = "test-result small";
+  out.textContent = t("连接中…");
+  const channel = {
+    mode: settings.mode,
+    baseUrl: $("#cfgBaseUrl").value.trim() || DEFAULTS.baseUrl,
+    model: $("#cfgModel").value.trim() || DEFAULTS.model,
+    apiKey: $("#cfgApiKey").value.trim() || settings.apiKey,
+    system: settings.system || undefined,
+  };
+  try {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ messages: [{ role: "user", content: "Reply with OK" }], channel }),
+    });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    let text = "";
+    for await (const ev of readSse(res)) {
+      if (ev.delta) text += ev.delta;
+      else if (ev.error) throw new Error(ev.error);
+    }
+    out.className = "test-result small ok";
+    out.textContent = `${t("连接成功")}${text.trim() ? ` · ${text.trim().slice(0, 24)}` : ""}`;
+  } catch (error) {
+    out.className = "test-result small err";
+    out.textContent = t("连接失败：{0}", error.message);
+  }
+}
+
+function initOfflineBar() {
+  const bar = $("#offlineBar");
+  if (!bar) return;
+  const update = () => bar.classList.toggle("hidden", navigator.onLine !== false);
+  window.addEventListener("online", update);
+  window.addEventListener("offline", update);
+  update();
+}
+
 async function sendChat(text, fromQueue = false) {
   if (busyChat) {
     if (!fromQueue) {
@@ -619,16 +735,30 @@ async function sendChat(text, fromQueue = false) {
   sendBtn.classList.add("hidden");
   stopBtn.classList.remove("hidden");
 
-  chat.push({ id: uid(), role: "user", content: text, at: new Date().toISOString() });
+  const images = pendingImages.map((p) => p.dataUrl);
+  pendingImages = [];
+  renderAttachPreview();
+  const userMessage = { id: uid(), role: "user", content: text, at: new Date().toISOString() };
+  if (images.length) userMessage.images = images;
+  chat.push(userMessage);
   const assistant = { id: uid(), role: "assistant", content: "", streaming: true, at: new Date().toISOString() };
   chat.push(assistant);
   saveChat();
   renderChat();
 
   const history = chat
-    .filter((m) => !m.streaming && m.content)
+    .filter((m) => !m.streaming && (m.content || (Array.isArray(m.images) && m.images.length)))
     .slice(-30)
-    .map(({ role, content }) => ({ role, content }));
+    .map(({ role, content, images }) => {
+      if (role === "user" && Array.isArray(images) && images.length) {
+        const parts = [];
+        if (content) parts.push({ type: "text", text: content });
+        for (const url of images) parts.push({ type: "image_url", image_url: { url } });
+        if (!parts.length) parts.push({ type: "text", text: "请描述这些图片" });
+        return { role, content: parts };
+      }
+      return { role, content };
+    });
 
   const bubble = bubbleFor(assistant.id);
   const toolTraces = [];
@@ -648,6 +778,7 @@ async function sendChat(text, fromQueue = false) {
 
   const controller = new AbortController();
   currentChatAbort = controller;
+  const sendSourceText = text || "（图片）";
 
   try {
     const res = await fetch("/api/chat", {
@@ -686,7 +817,7 @@ async function sendChat(text, fromQueue = false) {
     if (error?.name === "AbortError" || controller.signal.aborted) {
       assistant.content += assistant.content ? `\n\n${t("（已停止）")}` : t("（已停止）");
     } else if (!assistant.content && /fetch|network|Failed/i.test(error.message)) {
-      for await (const delta of localDemo(text)) {
+      for await (const delta of localDemo(sendSourceText)) {
         assistant.content += delta;
         paint();
       }
@@ -2030,7 +2161,7 @@ function bind() {
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const text = input.value.trim();
-    if (!text) return;
+    if (!text && !pendingImages.length) return;
     input.value = "";
     autoGrow(input);
     sendChat(text);
@@ -2070,6 +2201,12 @@ function bind() {
   });
   $("#shareBtn").addEventListener("click", exportConversation);
   useVoiceInput();
+  $("#attachBtn").addEventListener("click", () => $("#attachFile").click());
+  $("#attachFile").addEventListener("change", async (e) => {
+    if (e.target.files?.length) await addAttachments(e.target.files);
+    e.target.value = "";
+  });
+  $("#cfgTest").addEventListener("click", testChannel);
 
   $("#modePill").addEventListener("click", () => switchTab("settings"));
 
@@ -2348,6 +2485,7 @@ function boot() {
   bind();
   applySimpleMode();
   initInstall();
+  initOfflineBar();
   loadMcp();
 
   if ("serviceWorker" in navigator) {

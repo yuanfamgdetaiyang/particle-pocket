@@ -185,7 +185,16 @@ function demoCompanionReply(last) {
 }
 
 function demoReply(messages, system = "") {
-  const last = [...messages].reverse().find((m) => m.role === "user")?.content || "";
+  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  const imageCount = Array.isArray(lastUser?.content) ? lastUser.content.filter((p) => p.type === "image_url").length : 0;
+  const last = lastUserText(messages);
+  if (imageCount > 0) {
+    return [
+      `我收到了 ${imageCount} 张图片${last ? `，还有你的问题：「${last.slice(0, 80)}」` : "。"}`,
+      "",
+      "演示模式不会真正识别图片内容。把模型频道切到「OpenAI 兼容」并选一个支持视觉的模型（例如 gpt-4o-mini），我就能看图回答了。",
+    ].join("\n");
+  }
   if (system.includes("桌宠") || system.includes("小粒")) return demoCompanionReply(last);
   if (/你是谁|介绍|什么是|who are you|hello|你好/i.test(last)) {
     return [
@@ -272,12 +281,38 @@ async function* upstreamStream(channel, messages, systemPrompt) {
   }
 }
 
+function normalizeContent(content) {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    const parts = content
+      .filter((p) => p && (p.type === "text" || (p.type === "image_url" && p.image_url?.url)))
+      .slice(0, 8)
+      .map((p) => (p.type === "text" ? { type: "text", text: String(p.text || "") } : { type: "image_url", image_url: { url: String(p.image_url.url) } }));
+    return parts.length ? parts : null;
+  }
+  return null;
+}
+
 function normalizeMessages(input) {
   if (!Array.isArray(input)) return [];
-  return input
-    .filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
-    .slice(-40)
-    .map((m) => ({ role: m.role, content: m.content }));
+  const out = [];
+  for (const m of input) {
+    if (!m || (m.role !== "user" && m.role !== "assistant")) continue;
+    const content = normalizeContent(m.content);
+    if (!content) continue;
+    out.push({ role: m.role, content });
+  }
+  return out.slice(-40);
+}
+
+function lastUserText(messages) {
+  const last = [...messages].reverse().find((m) => m.role === "user");
+  if (!last) return "";
+  if (typeof last.content === "string") return last.content;
+  if (Array.isArray(last.content)) {
+    return last.content.filter((p) => p.type === "text").map((p) => p.text).join(" ").trim();
+  }
+  return "";
 }
 
 async function streamReply(channel, messages, onDelta, systemPrompt) {
@@ -560,7 +595,7 @@ function testMcpServer(server) {
       params: {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "particle-pocket", version: "0.11.0" },
+        clientInfo: { name: "particle-pocket", version: "0.12.0" },
       },
     });
   });
@@ -630,7 +665,7 @@ function createMcpClient(server) {
     await request("initialize", {
       protocolVersion: "2024-11-05",
       capabilities: {},
-      clientInfo: { name: "particle-pocket", version: "0.11.0" },
+      clientInfo: { name: "particle-pocket", version: "0.12.0" },
     });
     notify("notifications/initialized");
   })();
@@ -835,7 +870,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       ok: true,
       name: "particle-pocket",
-      version: "0.11.0",
+      version: "0.12.0",
       mode: config.mode,
       tokenRequired: Boolean(TOKEN),
       host: HOST,
