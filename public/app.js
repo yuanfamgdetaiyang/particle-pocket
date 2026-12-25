@@ -149,6 +149,7 @@ let hiveMode = "split";
 let hiveRunning = false;
 let hiveAbort = null;
 let hiveEntries = [];
+let lastHiveTask = "";
 const AGENT_META = {
   lead: { name: "Particle-1", role: "主控" },
   coder: { name: "Particle-Code", role: "编码" },
@@ -932,9 +933,36 @@ function stopHive() {
   if (hiveAbort) hiveAbort.abort();
 }
 
+function saveHiveToChat() {
+  if (hiveRunning || !hiveEntries.length) return;
+  const task = lastHiveTask || "Agent Hive";
+  const summary = hiveEntries
+    .filter((e) => e.content && e.content.trim())
+    .map((e) => `【${t(AGENT_META[e.agent].role)} · ${AGENT_META[e.agent].name}】\n${e.content}`)
+    .join("\n\n");
+  if (!summary) return;
+  const s = {
+    id: newId(),
+    title: task.replace(/\s+/g, " ").trim().slice(0, 18) || t("新对话"),
+    messages: [
+      { id: newId(), role: "user", content: task, at: new Date().toISOString() },
+      { id: newId(), role: "assistant", content: summary, at: new Date().toISOString() },
+    ],
+    updatedAt: new Date().toISOString(),
+  };
+  sessionsStore.list.unshift(s);
+  sessionsStore.activeId = s.id;
+  chat = s.messages;
+  saveChat();
+  switchTab("chat");
+  renderChat();
+  toast(t("已保存为新对话"));
+}
+
 async function runHive(text) {
   if (hiveRunning) return;
   hiveRunning = true;
+  lastHiveTask = text;
   hiveEntries = [];
   setHexStates({});
   renderHiveBoard();
@@ -1142,7 +1170,7 @@ function renderPlugins() {
     const on = settings.plugins.includes(p.id);
     return `<div class="plugin-card ${on ? "installed" : ""}">
       <span class="p-ico">${p.icon}</span>
-      <div class="p-text"><strong>${p.name}</strong><span>${p.desc}</span></div>
+      <div class="p-text"><strong>${escapeHtml(t(p.name))}</strong><span>${escapeHtml(t(p.desc))}</span></div>
       <button class="p-toggle" type="button" data-plugin="${p.id}">${on ? "已安装" : "安装"}</button>
     </div>`;
   }).join("");
@@ -1521,10 +1549,10 @@ async function sharePostcard() {
   ctx.textBaseline = "top";
   ctx.fillStyle = "rgba(255,255,255,0.95)";
   ctx.font = `700 36px ${font}`;
-  ctx.fillText("来自小粒的明信片", 56, 92);
+  ctx.fillText(t("来自小粒的明信片"), 56, 92);
   ctx.fillStyle = "rgba(255,255,255,0.5)";
   ctx.font = `500 18px ${font}`;
-  ctx.fillText("Particle-1 Pocket · 口袋里的桌宠伙伴", 56, 146);
+  ctx.fillText(t("Particle-1 Pocket · 口袋里的桌宠伙伴"), 56, 146);
 
   // message bubble text: use last companion bubble text, fallback line
   let message = ($("#companionBubble")?.innerText || "").trim();
@@ -1547,7 +1575,7 @@ async function sharePostcard() {
 
   ctx.fillStyle = "rgba(255,255,255,0.45)";
   ctx.font = `500 17px ${font}`;
-  ctx.fillText(`${new Date().toLocaleDateString(settings.lang === "zh" ? "zh-CN" : settings.lang)} · Particle-1 · 由 Particle AI 创造`, 56, H - 64);
+  ctx.fillText(`${new Date().toLocaleDateString(settings.lang === "zh" ? "zh-CN" : settings.lang)} · ${t("Particle-1 · 由 Particle AI 创造 · 口袋版")}`, 56, H - 64);
 
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!blob) {
@@ -1638,7 +1666,7 @@ async function shareCard() {
   ctx.fillText("Particle-1", 56, 54);
   ctx.fillStyle = "rgba(255,255,255,0.5)";
   ctx.font = `500 19px ${font}`;
-  ctx.fillText("口袋版 · 对话分享卡片", 56, 98);
+  ctx.fillText(t("口袋版 · 对话分享卡片"), 56, 98);
 
   const lastUser = [...chat].reverse().find((m) => m.role === "user");
   const lastAi = [...chat].reverse().find((m) => m.role === "assistant" && m.content && !m.streaming);
@@ -1672,7 +1700,7 @@ async function shareCard() {
 
   ctx.fillStyle = "rgba(255,255,255,0.45)";
   ctx.font = `500 17px ${font}`;
-  ctx.fillText("Particle-1 · 由 Particle AI 创造 · 口袋版", 56, H - 64);
+  ctx.fillText(t("Particle-1 · 由 Particle AI 创造 · 口袋版"), 56, H - 64);
   ctx.fillStyle = "rgba(255,255,255,0.3)";
   ctx.fillText(new Date().toLocaleDateString("zh-CN"), W - 168, H - 64);
 
@@ -2095,6 +2123,7 @@ function bind() {
     }
   });
   $("#hiveStop").addEventListener("click", stopHive);
+  $("#hiveSave").addEventListener("click", saveHiveToChat);
   $("#hiveClear").addEventListener("click", () => {
     if (hiveRunning) return;
     hiveEntries = [];
