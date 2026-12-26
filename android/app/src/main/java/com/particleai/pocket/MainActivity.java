@@ -200,6 +200,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String ocrScreen() {
+            return PocketAccessibilityService.ocrScreenJsonStatic();
+        }
+
+        @JavascriptInterface
         public boolean tapText(String text) {
             return PocketAccessibilityService.tapText(text);
         }

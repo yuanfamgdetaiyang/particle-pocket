@@ -101,9 +101,11 @@ npm run pocket       # 另开一个终端，加入共享会话（可选）
 
 ### Android 安装包（APK）
 
-[Releases](https://github.com/yuanfamgdetaiyang/particle-pocket/releases) 提供 `particle-pocket-0.22.0.apk`（约 310 KB）。安装后首次打开会先要求填写电脑网关地址（例如 `http://192.168.1.10:4173`），进入后再在「电脑」页填入同一个 token；之后每次打开会直接进入。语音输入会请求麦克风权限。
+[Releases](https://github.com/yuanfamgdetaiyang/particle-pocket/releases) 提供 `particle-pocket-0.23.0.apk`（约 45 MB，含离线 OCR 模型）。安装后首次打开会先要求填写电脑网关地址（例如 `http://192.168.1.10:4173`），进入后再在「电脑」页填入同一个 token；之后每次打开会直接进入。语音输入会请求麦克风权限。
 
 **扫码直连**：电脑端用 `npm run lan` 启动网关后，在本机浏览器打开 <http://127.0.0.1:4173> →「电脑」页 →「显示配对二维码」，手机 App 首页点「扫码连接」对准屏幕上的二维码，就会自动填入局域网地址和 token 并直接连上，不需要手动输入。
+
+**屏幕 OCR 兜底**：无障碍树为空或拿不到文字时，可调用 `ocr_screen` 动作（Android 11+）：先对当前屏幕截图，再用本地 ML Kit 中文模型识别文字与坐标，结果形状与 `read_screen` 相同；`read_screen` 在节点为空时也会自动降级到 OCR。MCP 工具为 `phone_ocr_screen`。截图和识别都在本机完成，不上传图片。
 
 **USB 连接**：手机用数据线连电脑并开启「USB 调试」后，运行 `npm run usb`（内部执行 `adb reverse tcp:4173 tcp:4173`，adb 会从 `ADB_PATH`、`ANDROID_HOME` 或常见路径查找）。手机和电脑之间走 USB 隧道，不依赖 Wi-Fi；在「显示配对二维码」里点「USB 连接二维码」，手机 App 扫码即可。另提供 `mcp/adb-server.mjs`，把 USB 调试能力暴露成 MCP 工具：`adb_devices`、`adb_screen`、`adb_tap_text`、`adb_tap`、`adb_input`、`adb_key`、`adb_open_app`、`adb_list_packages`、`adb_shell`、`adb_screenshot`——电脑上的 agent 可以通过 USB 直接读取手机屏幕、点击和清理文件，不依赖手机端 App 的无障碍服务。
 

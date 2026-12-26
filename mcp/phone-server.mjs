@@ -132,6 +132,11 @@ const tools = [
     inputSchema: { type: "object", properties: {} },
   },
   {
+    name: "phone_ocr_screen",
+    description: "用屏幕截图 + 本地 OCR 识别当前手机屏幕文字和坐标（无障碍节点为空时兜底，需要 Android 11+）",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
     name: "phone_clipboard_get",
     description: "读取手机当前剪贴板内容",
     inputSchema: { type: "object", properties: {} },
@@ -205,6 +210,18 @@ async function callTool(name, a) {
   }
   if (name === "phone_open_files_access") {
     return textResult((await phone("open_files_access")).ok ? "已打开所有文件访问权限设置页" : "打开失败");
+  }
+  if (name === "phone_ocr_screen") {
+    const out = await phone("ocr_screen");
+    const result = out.result;
+    if (typeof result === "string" && result.trim().startsWith("{")) {
+      try {
+        return textResult(JSON.stringify(JSON.parse(result), null, 2));
+      } catch {
+        return textResult(result);
+      }
+    }
+    return textResult(result);
   }
   if (name === "phone_clipboard_get") {
     return textResult(String((await phone("clipboard_get")).result || ""));

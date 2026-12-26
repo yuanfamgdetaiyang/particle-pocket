@@ -7,6 +7,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Path;
@@ -14,6 +15,7 @@ import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -21,6 +23,12 @@ import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.TextView;
+
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.Text;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -32,6 +40,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 public class PocketAccessibilityService extends AccessibilityService {
     private static final String PREFS = "particle_pocket";
@@ -228,6 +238,98 @@ public class PocketAccessibilityService extends AccessibilityService {
         return true;
     }
 
+    public static String ocrScreenJsonStatic() {
+        PocketAccessibilityService svc = instance;
+        if (svc == null) return "{\"ok\":false,\"nodes\":[],\"error\":\"无障碍服务未开启\"}";
+        return svc.ocrScreenJson();
+    }
+
+    private String ocrScreenJson() {
+        JSONObject out = new JSONObject();
+        try {
+            out.put("ok", true);
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                out.put("ok", false);
+                out.put("error", "截图 OCR 需要 Android 11 及以上");
+                out.put("nodes", new JSONArray());
+                return out.toString();
+            }
+            final CountDownLatch latch = new CountDownLatch(1);
+            final StringBuilder errorRef = new StringBuilder();
+            final JSONArray nodes = new JSONArray();
+            takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+                @Override
+                public void onSuccess(ScreenshotResult screenshot) {
+                    Bitmap bitmap = null;
+                    try {
+                        Bitmap hw = Bitmap.wrapHardwareBuffer(screenshot.getHardwareBuffer(), screenshot.getColorSpace());
+                        if (hw != null) bitmap = hw.copy(Bitmap.Config.ARGB_8888, false);
+                    } catch (Exception e) {
+                        errorRef.append(e.getMessage() == null ? "截图失败" : e.getMessage());
+                    }
+                    if (bitmap == null) {
+                        if (errorRef.length() == 0) errorRef.append("截图失败");
+                        latch.countDown();
+                        return;
+                    }
+                    TextRecognizer recognizer = TextRecognition.getClient(new ChineseTextRecognizerOptions.Builder().build());
+                    recognizer.process(InputImage.fromBitmap(bitmap, 0))
+                            .addOnSuccessListener(text -> {
+                                try {
+                                    for (Text.TextBlock block : text.getTextBlocks()) {
+                                        for (Text.Line line : block.getLines()) {
+                                            String t = line.getText();
+                                            if (t == null || t.trim().isEmpty()) continue;
+                                            JSONObject item = new JSONObject();
+                                            String trimmed = t.trim();
+                                            item.put("t", trimmed.length() > 120 ? trimmed.substring(0, 120) : trimmed);
+                                            item.put("d", "");
+                                            Rect b = line.getBoundingBox();
+                                            JSONArray arr = new JSONArray();
+                                            if (b != null) {
+                                                arr.put(b.left);
+                                                arr.put(b.top);
+                                                arr.put(b.right);
+                                                arr.put(b.bottom);
+                                            }
+                                            item.put("b", arr);
+                                            item.put("c", false);
+                                            item.put("e", false);
+                                            nodes.put(item);
+                                        }
+                                    }
+                                } catch (Exception e) {
+                                    errorRef.append(e.getMessage() == null ? "OCR 失败" : e.getMessage());
+                                }
+                                latch.countDown();
+                            })
+                            .addOnFailureListener(e -> {
+                                errorRef.append(e.getMessage() == null ? "OCR 失败" : e.getMessage());
+                                latch.countDown();
+                            });
+                }
+
+                @Override
+                public void onFailure(int errorCode) {
+                    errorRef.append("截图失败(").append(errorCode).append(")");
+                    latch.countDown();
+                }
+            });
+            latch.await(8, TimeUnit.SECONDS);
+            out.put("nodes", nodes);
+            out.put("source", "ocr");
+            if (nodes.length() == 0 && errorRef.length() > 0) out.put("error", errorRef.toString());
+        } catch (Exception e) {
+            try {
+                out.put("ok", false);
+                out.put("nodes", new JSONArray());
+                out.put("error", String.valueOf(e.getMessage()));
+            } catch (Exception ignored) {
+            }
+        }
+        return out.toString();
+    }
+
     private static String readStream(InputStream in) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buffer = new byte[4096];
@@ -244,10 +346,30 @@ public class PocketAccessibilityService extends AccessibilityService {
             Object result = "";
             Context context = getApplicationContext();
             switch (action) {
-                case "read_screen":
-                    ok = true;
-                    result = readScreenJson();
+                case "read_screen": {
+                    String screenJson = readScreenJson();
+                    JSONObject parsed = new JSONObject(screenJson);
+                    JSONArray screenNodes = parsed.optJSONArray("nodes");
+                    if (screenNodes != null && screenNodes.length() > 0) {
+                        ok = true;
+                        result = screenJson;
+                    } else {
+                        String ocrJson = ocrScreenJson();
+                        JSONObject ocrObj = new JSONObject(ocrJson);
+                        JSONArray ocrNodes = ocrObj.optJSONArray("nodes");
+                        result = (ocrNodes != null && ocrNodes.length() > 0) ? ocrJson : screenJson;
+                        ok = true;
+                    }
                     break;
+                }
+                case "ocr_screen": {
+                    String ocrJson = ocrScreenJson();
+                    result = ocrJson;
+                    JSONObject ocrObj = new JSONObject(ocrJson);
+                    JSONArray ocrNodes = ocrObj.optJSONArray("nodes");
+                    ok = ocrNodes != null && ocrNodes.length() > 0;
+                    break;
+                }
                 case "tap_text":
                     ok = tapText(cmd.optString("text"));
                     break;

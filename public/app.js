@@ -2892,8 +2892,23 @@ async function execPhoneCommand(cmd) {
   if (needsAccessibility && !bridge.accessibilityEnabled()) return { ok: false, result: "无障碍服务未开启" };
   try {
     switch (cmd.action) {
-      case "read_screen":
-        return { ok: true, result: bridge.readScreenJson() };
+      case "read_screen": {
+        const raw = bridge.readScreenJson();
+        try {
+          const parsed = JSON.parse(raw);
+          if (!parsed.nodes || !parsed.nodes.length) {
+            if (bridge.ocrScreen) {
+              const ocrRaw = bridge.ocrScreen();
+              const ocrParsed = JSON.parse(ocrRaw);
+              if (ocrParsed.nodes && ocrParsed.nodes.length) return { ok: true, result: ocrRaw };
+            }
+          }
+        } catch {}
+        return { ok: true, result: raw };
+      }
+      case "ocr_screen":
+        if (!bridge.ocrScreen) return { ok: false, result: "此版本 App 不支持屏幕 OCR" };
+        return { ok: true, result: bridge.ocrScreen() };
       case "tap_text":
         return { ok: Boolean(bridge.tapText(String(cmd.text || ""))), result: "tap_text" };
       case "tap":
