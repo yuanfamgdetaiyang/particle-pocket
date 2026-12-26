@@ -99,6 +99,18 @@ npm run pocket       # 另开一个终端，加入共享会话（可选）
 
 > `--lan` 会把网关暴露给局域网。只在可信网络里用；token 每次启动随机生成，也可以 `--token 你的口令` 固定。
 
+### Android 安装包（APK）
+
+[Releases](https://github.com/yuanfamgdetaiyang/particle-pocket/releases) 提供 `particle-pocket-0.14.0.apk`（约 86 KB）。安装后首次打开会先要求填写电脑网关地址（例如 `http://192.168.1.10:4173`），进入后再在「电脑」页填入同一个 token；之后每次打开会直接进入。语音输入会请求麦克风权限。
+
+自己从源码编译（需要 JDK 17、Android SDK 35、Gradle 8.10+）：
+
+```bash
+cd android
+gradle assembleRelease
+# 产物：android/app/build/outputs/apk/release/app-release.apk
+```
+
 ## 测试
 
 ```bash
@@ -145,6 +157,7 @@ particle-pocket/
 │  ├─ sw.js                Service Worker 缓存
 │  ├─ replay.html          加密回放查看页（浏览器本地解密）
 │  └─ icons/               应用图标：particle.svg、icon-192.png、icon-512.png
+├─ android/                Android WebView 外壳：网关地址设置页、离线重试页、MainActivity
 ├─ data/                   运行时生成：config.json、session.json、replays.json
 └─ package.json
 ```
@@ -174,7 +187,7 @@ particle-pocket/
 
 以下内容在这台机器上没法直接落地，所以先如实说明：
 
-- **原生安装包**：目前是 PWA，可安装到主屏但没有 APK / IPA；要打原生包需要 Flutter / Android SDK / Xcode 等工具链。
+- **iOS 原生包**：Android 已有 APK 外壳（`android/`）；iOS 侧目前仍只能用 Safari 添加到主屏的 PWA。
 - **Live2D 与好友 Porch**：桌宠目前是 CSS/SVG 动画的「小粒」；Live2D 模型与跨设备明信片交换需要外部素材和账号体系。
 - 模型输出（演示模式）仍是中文脚本回复；界面文案本身已支持六种语言。
 
