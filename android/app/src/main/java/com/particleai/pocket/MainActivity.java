@@ -2,6 +2,8 @@ package com.particleai.pocket;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.pm.PackageManager;
 import android.content.SharedPreferences;
 import android.content.Intent;
@@ -36,6 +38,7 @@ public class MainActivity extends Activity {
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
     private PermissionRequest pendingPermissionRequest;
+    private boolean openPhoneAfterLoad = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -97,7 +100,18 @@ public class MainActivity extends Activity {
             }
         });
 
+        if ("phone".equals(getIntent().getStringExtra("open"))) openPhoneAfterLoad = true;
+
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (openPhoneAfterLoad) {
+                    openPhoneAfterLoad = false;
+                    deliverOpenPhone();
+                }
+            }
+
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 super.onPageStarted(view, url, favicon);
@@ -255,6 +269,38 @@ public class MainActivity extends Activity {
         public boolean openSystemSettings(String page) {
             return PhoneActions.openSettings(MainActivity.this, page);
         }
+
+        @JavascriptInterface
+        public boolean bubbleEnabled() {
+            return getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("bubble_enabled", false);
+        }
+
+        @JavascriptInterface
+        public void setBubbleEnabled(boolean enabled) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("bubble_enabled", enabled).apply();
+            runOnUiThread(() -> PocketAccessibilityService.refreshBubble(MainActivity.this));
+        }
+
+        @JavascriptInterface
+        public String getClipboard() {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm == null || !cm.hasPrimaryClip() || cm.getPrimaryClip() == null) return "";
+                CharSequence text = cm.getPrimaryClip().getItemAt(0).coerceToText(MainActivity.this);
+                return text == null ? "" : text.toString();
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public void setClipboard(String text) {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("particle-pocket", text == null ? "" : text));
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     @Override
@@ -292,6 +338,21 @@ public class MainActivity extends Activity {
             }
             filePathCallback.onReceiveValue(results);
             filePathCallback = null;
+        }
+    }
+
+    private void deliverOpenPhone() {
+        if (webView == null) return;
+        webView.evaluateJavascript("window.__pocketOpenPhone && window.__pocketOpenPhone()", null);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if ("phone".equals(intent.getStringExtra("open"))) {
+            if (webView != null) deliverOpenPhone();
+            else openPhoneAfterLoad = true;
         }
     }
 

@@ -131,6 +131,20 @@ const tools = [
     description: "打开系统的「所有文件访问权限」设置页，让用户授权本 App 读取手机文件",
     inputSchema: { type: "object", properties: {} },
   },
+  {
+    name: "phone_clipboard_get",
+    description: "读取手机当前剪贴板内容",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "phone_clipboard_set",
+    description: "把文本写入手机剪贴板（可配合输入框长按粘贴中文）",
+    inputSchema: {
+      type: "object",
+      properties: { text: { type: "string" } },
+      required: ["text"],
+    },
+  },
 ];
 
 function reply(id, result) {
@@ -191,6 +205,12 @@ async function callTool(name, a) {
   }
   if (name === "phone_open_files_access") {
     return textResult((await phone("open_files_access")).ok ? "已打开所有文件访问权限设置页" : "打开失败");
+  }
+  if (name === "phone_clipboard_get") {
+    return textResult(String((await phone("clipboard_get")).result || ""));
+  }
+  if (name === "phone_clipboard_set") {
+    return textResult((await phone("clipboard_set", { text: String(a.text || "") })).ok ? "已写入剪贴板" : "写入失败");
   }
   return null;
 }

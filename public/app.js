@@ -2816,7 +2816,7 @@ let phoneAgentStarted = false;
 async function execPhoneCommand(cmd) {
   const bridge = phoneBridge();
   if (!bridge) return { ok: false, result: "不在 Android App 中" };
-  const needsAccessibility = !["open_settings", "open_app"].includes(cmd.action);
+  const needsAccessibility = !["open_settings", "open_app", "clipboard_get", "clipboard_set"].includes(cmd.action);
   if (needsAccessibility && !bridge.accessibilityEnabled()) return { ok: false, result: "无障碍服务未开启" };
   try {
     switch (cmd.action) {
@@ -2855,6 +2855,12 @@ async function execPhoneCommand(cmd) {
         if (!bridge.openAllFilesAccessSettings) return { ok: false, result: "此版本 App 不支持" };
         bridge.openAllFilesAccessSettings();
         return { ok: true, result: "open_files_access" };
+      case "clipboard_get":
+        return { ok: true, result: bridge.getClipboard ? bridge.getClipboard() : "" };
+      case "clipboard_set":
+        if (!bridge.setClipboard) return { ok: false, result: "此版本 App 不支持" };
+        bridge.setClipboard(String(cmd.text || ""));
+        return { ok: true, result: "clipboard_set" };
       default:
         return { ok: false, result: "未知动作" };
     }
@@ -2907,6 +2913,31 @@ function initAndroidCtl() {
   card.classList.remove("hidden");
   phoneStatus();
   window.addEventListener("focus", () => phoneStatus());
+  window.__pocketOpenPhone = () => {
+    switchTab("settings");
+    const target = $("#androidCtlCard");
+    if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+  const bubbleSwitch = $("#a11yBubble");
+  if (bubbleSwitch) {
+    const syncBubble = () => {
+      const on = Boolean(bridge.bubbleEnabled && bridge.bubbleEnabled());
+      bubbleSwitch.classList.toggle("on", on);
+      bubbleSwitch.setAttribute("aria-checked", String(on));
+    };
+    syncBubble();
+    bubbleSwitch.addEventListener("click", () => {
+      const next = !bubbleSwitch.classList.contains("on");
+      if (next && !bridge.accessibilityEnabled()) {
+        phoneLog(t("无障碍未开启：点上面的按钮，在系统设置里打开 Particle-1 Pocket 的无障碍服务。"));
+        return;
+      }
+      bubbleSwitch.classList.toggle("on", next);
+      bubbleSwitch.setAttribute("aria-checked", String(next));
+      if (bridge.setBubbleEnabled) bridge.setBubbleEnabled(next);
+      phoneLog(next ? "悬浮球已开启：在其他 App 中点 P1 悬浮球即可回到手机操控。" : "悬浮球已关闭");
+    });
+  }
   $("#a11yEnable")?.addEventListener("click", () => bridge.openAccessibilitySettings());
   $("#a11yRead")?.addEventListener("click", () => {
     phoneStatus();

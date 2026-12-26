@@ -597,7 +597,7 @@ function testMcpServer(server) {
       params: {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "particle-pocket", version: "0.20.0" },
+        clientInfo: { name: "particle-pocket", version: "0.21.0" },
       },
     });
   });
@@ -667,7 +667,7 @@ function createMcpClient(server) {
     await request("initialize", {
       protocolVersion: "2024-11-05",
       capabilities: {},
-      clientInfo: { name: "particle-pocket", version: "0.20.0" },
+      clientInfo: { name: "particle-pocket", version: "0.21.0" },
     });
     notify("notifications/initialized");
   })();
@@ -901,7 +901,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       ok: true,
       name: "particle-pocket",
-      version: "0.20.0",
+      version: "0.21.0",
       mode: config.mode,
       tokenRequired: Boolean(TOKEN),
       host: HOST,
@@ -970,6 +970,7 @@ async function handleApi(req, res, url) {
     const allowed = new Set([
       "read_screen", "tap_text", "tap", "input", "back", "home", "recents", "swipe", "open_app", "open_settings",
       "scan_storage", "storage_overview", "delete_files", "open_files_access",
+      "clipboard_get", "clipboard_set",
     ]);
     const action = String(body.action || "");
     if (!allowed.has(action)) return sendJson(res, 400, { error: `未知手机动作：${action}` });

@@ -5,12 +5,22 @@ import android.accessibilityservice.GestureDescription;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
 import android.graphics.Path;
 import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.TextView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -28,9 +38,19 @@ public class PocketAccessibilityService extends AccessibilityService {
     private static volatile PocketAccessibilityService instance;
     private volatile boolean polling = false;
     private Thread pollThread;
+    private View bubbleView;
+    private WindowManager bubbleWindow;
 
     public static boolean isReady() {
         return instance != null;
+    }
+
+    public static void refreshBubble(Context context) {
+        PocketAccessibilityService svc = instance;
+        if (svc == null) return;
+        boolean enabled = context.getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("bubble_enabled", false);
+        if (enabled) svc.showBubble();
+        else svc.hideBubble();
     }
 
     @Override
@@ -38,14 +58,110 @@ public class PocketAccessibilityService extends AccessibilityService {
         super.onServiceConnected();
         instance = this;
         startPolling();
+        refreshBubble(this);
     }
 
     @Override
     public void onDestroy() {
         polling = false;
         if (pollThread != null) pollThread.interrupt();
+        hideBubble();
         if (instance == this) instance = null;
         super.onDestroy();
+    }
+
+    private void showBubble() {
+        if (bubbleView != null) return;
+        try {
+            bubbleWindow = (WindowManager) getSystemService(WINDOW_SERVICE);
+            TextView bubble = new TextView(this);
+            bubble.setText("P1");
+            bubble.setTextColor(Color.WHITE);
+            bubble.setTextSize(14);
+            bubble.setGravity(Gravity.CENTER);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setShape(GradientDrawable.OVAL);
+            bg.setColors(new int[]{Color.parseColor("#5b8cff"), Color.parseColor("#8a5bff")});
+            bg.setGradientType(GradientDrawable.LINEAR_GRADIENT);
+            bubble.setBackground(bg);
+            bubble.setElevation(8f);
+            int size = Math.round(54 * getResources().getDisplayMetrics().density);
+            int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                    : WindowManager.LayoutParams.TYPE_PHONE;
+            WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                    size, size, type,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    PixelFormat.TRANSLUCENT);
+            params.gravity = Gravity.TOP | Gravity.START;
+            params.x = Math.round(12 * getResources().getDisplayMetrics().density);
+            params.y = Math.round(360 * getResources().getDisplayMetrics().density);
+            bubble.setOnTouchListener(new View.OnTouchListener() {
+                float downX;
+                float downY;
+                int startX;
+                int startY;
+                boolean moved;
+
+                @Override
+                public boolean onTouch(View v, MotionEvent event) {
+                    switch (event.getAction()) {
+                        case MotionEvent.ACTION_DOWN:
+                            downX = event.getRawX();
+                            downY = event.getRawY();
+                            startX = params.x;
+                            startY = params.y;
+                            moved = false;
+                            return true;
+                        case MotionEvent.ACTION_MOVE:
+                            int dx = Math.round(event.getRawX() - downX);
+                            int dy = Math.round(event.getRawY() - downY);
+                            if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true;
+                            params.x = startX + dx;
+                            params.y = startY + dy;
+                            if (bubbleWindow != null) bubbleWindow.updateViewLayout(v, params);
+                            return true;
+                        case MotionEvent.ACTION_UP:
+                            if (!moved) {
+                                try {
+                                    Intent open = new Intent(PocketAccessibilityService.this, MainActivity.class);
+                                    open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                                    open.putExtra("open", "phone");
+                                    startActivity(open);
+                                } catch (Exception ignored) {
+                                }
+                            }
+                            return true;
+                    }
+                    return false;
+                }
+            });
+            bubbleWindow.addView(bubble, params);
+            bubbleView = bubble;
+        } catch (Exception e) {
+            bubbleView = null;
+        }
+    }
+
+    private void hideBubble() {
+        if (bubbleView != null && bubbleWindow != null) {
+            try {
+                bubbleWindow.removeView(bubbleView);
+            } catch (Exception ignored) {
+            }
+        }
+        bubbleView = null;
+    }
+
+    private String getClipboardText() {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm == null || !cm.hasPrimaryClip() || cm.getPrimaryClip() == null) return "";
+            CharSequence text = cm.getPrimaryClip().getItemAt(0).coerceToText(this);
+            return text == null ? "" : text.toString();
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private void startPolling() {
@@ -170,6 +286,13 @@ public class PocketAccessibilityService extends AccessibilityService {
                 }
                 case "open_files_access":
                     ok = PhoneActions.openAllFilesSettings(context);
+                    break;
+                case "clipboard_get":
+                    result = getClipboardText();
+                    ok = true;
+                    break;
+                case "clipboard_set":
+                    ok = copyToClipboard(cmd.optString("text"));
                     break;
                 default:
                     result = "未知动作：" + action;
