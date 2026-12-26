@@ -6,6 +6,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { qrSvg } from "./lib/qr.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -595,7 +596,7 @@ function testMcpServer(server) {
       params: {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "particle-pocket", version: "0.14.0" },
+        clientInfo: { name: "particle-pocket", version: "0.15.0" },
       },
     });
   });
@@ -665,7 +666,7 @@ function createMcpClient(server) {
     await request("initialize", {
       protocolVersion: "2024-11-05",
       capabilities: {},
-      clientInfo: { name: "particle-pocket", version: "0.14.0" },
+      clientInfo: { name: "particle-pocket", version: "0.15.0" },
     });
     notify("notifications/initialized");
   })();
@@ -842,7 +843,32 @@ async function streamWithMcpTools(channel, messages, onDelta, onTool) {
 async function handleApi(req, res, url) {
   const { pathname } = url;
   const isReplay = pathname === "/api/replay" || pathname.startsWith("/api/replay/");
-  if (!isReplay && !authorized(req, url)) return sendJson(res, 401, { error: "需要配对 token" });
+  const isPair = pathname === "/api/pair" || pathname === "/api/pair/qr.svg";
+  if (!isReplay && !isPair && !authorized(req, url)) return sendJson(res, 401, { error: "需要配对 token" });
+
+  if (isPair) {
+    const remote = req.socket.remoteAddress || "";
+    const loopback = remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
+    if (!loopback) return sendJson(res, 403, { error: "配对二维码仅本机可访问" });
+    const addrs = Object.values(os.networkInterfaces())
+      .flat()
+      .filter((i) => i && i.family === "IPv4" && !i.internal)
+      .map((i) => i.address);
+    if (pathname === "/api/pair") {
+      return sendJson(res, 200, {
+        ok: true,
+        lan: LAN,
+        tokenRequired: Boolean(TOKEN),
+        urls: addrs.map((a) => `http://${a}:${PORT}`),
+      });
+    }
+    if (!LAN || !addrs.length) return sendJson(res, 400, { error: "请使用 npm run lan 启动网关" });
+    const idx = Math.max(0, Math.min(addrs.length - 1, Number(url.searchParams.get("i") || 0) || 0));
+    const payload = `particle-pocket://pair?url=${encodeURIComponent(`http://${addrs[idx]}:${PORT}`)}&token=${encodeURIComponent(TOKEN)}`;
+    res.writeHead(200, { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "no-store" });
+    res.end(qrSvg(payload));
+    return;
+  }
 
   if (req.method === "POST" && pathname === "/api/replay") {
     const body = await readBody(req);
@@ -870,7 +896,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       ok: true,
       name: "particle-pocket",
-      version: "0.14.0",
+      version: "0.15.0",
       mode: config.mode,
       tokenRequired: Boolean(TOKEN),
       host: HOST,
@@ -993,6 +1019,7 @@ const server = http.createServer(async (req, res) => {
       await serveStatic(res, url.pathname);
     }
   } catch (error) {
+    console.error(error);
     if (!res.headersSent) sendJson(res, 500, { error: error?.message || String(error) });
     else res.end();
   }
@@ -1010,6 +1037,7 @@ server.listen(PORT, HOST, () => {
       .map((i) => i.address);
     for (const addr of addrs) console.log(`  局域网：   http://${addr}:${PORT}`);
     console.log(`  配对 token： ${TOKEN}`);
+    console.log(`  手机扫码： 本机打开上面的「本机访问」→「电脑」页 →「显示配对二维码」`);
   } else {
     console.log("  手机配对：加 --lan 参数后，用局域网地址 + token 连接");
   }

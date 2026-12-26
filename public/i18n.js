@@ -44,6 +44,8 @@ export const DICT = {
     "已连接": "Connected",
     "重连中…": "Reconnecting…",
     "连接电脑网关": "Connect to PC gateway",
+    "显示配对二维码": "Show pairing QR code",
+    "用 Particle-1 Pocket App 扫码即可自动填入地址和 token。": "Scan with the Particle-1 Pocket app to fill in the address and token automatically.",
     "连接": "Connect",
     "配对 token（仅 --lan 模式需要）": "Pairing token (only for --lan)",
     "在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。":
@@ -222,6 +224,8 @@ export const DICT = {
     "已连接": "接続済み",
     "重连中…": "再接続中…",
     "连接电脑网关": "PC ゲートウェイに接続",
+    "显示配对二维码": "ペアリング QR コードを表示",
+    "用 Particle-1 Pocket App 扫码即可自动填入地址和 token。": "Particle-1 Pocket アプリでスキャンすると、アドレスと token が自動入力されます。",
     "连接": "接続",
     "配对 token（仅 --lan 模式需要）": "ペアリング token（--lan モードのみ）",
     "在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。":
@@ -397,6 +401,8 @@ export const DICT = {
     "已连接": "연결됨",
     "重连中…": "재연결 중…",
     "连接电脑网关": "PC 게이트웨이 연결",
+    "显示配对二维码": "페어링 QR 코드 표시",
+    "用 Particle-1 Pocket App 扫码即可自动填入地址和 token。": "Particle-1 Pocket 앱으로 스캔하면 주소와 token이 자동으로 입력됩니다.",
     "连接": "연결",
     "配对 token（仅 --lan 模式需要）": "페어링 token (--lan 모드만 필요)",
     "在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。":
@@ -572,6 +578,8 @@ export const DICT = {
     "已连接": "Подключено",
     "重连中…": "Переподключение…",
     "连接电脑网关": "Подключиться к шлюзу ПК",
+    "显示配对二维码": "Показать QR-код для сопряжения",
+    "用 Particle-1 Pocket App 扫码即可自动填入地址和 token。": "Отсканируйте в приложении Particle-1 Pocket, чтобы автоматически подставить адрес и token.",
     "连接": "Подключить",
     "配对 token（仅 --lan 模式需要）": "Токен пары (только для --lan)",
     "在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。":
@@ -747,6 +755,8 @@ export const DICT = {
     "已连接": "Conectado",
     "重连中…": "Reconectando…",
     "连接电脑网关": "Conectar a la pasarela del PC",
+    "显示配对二维码": "Mostrar código QR de emparejamiento",
+    "用 Particle-1 Pocket App 扫码即可自动填入地址和 token。": "Escanea con la app Particle-1 Pocket para rellenar la dirección y el token automáticamente.",
     "连接": "Conectar",
     "配对 token（仅 --lan 模式需要）": "Token de emparejamiento (solo para --lan)",
     "在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。":

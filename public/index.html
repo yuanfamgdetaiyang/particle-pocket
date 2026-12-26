@@ -186,6 +186,13 @@
           </div>
           <input id="pcToken" type="text" placeholder="配对 token（仅 --lan 模式需要）" spellcheck="false" data-i18n-placeholder="配对 token（仅 --lan 模式需要）">
           <p class="muted small" data-i18n-html="在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。">在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。</p>
+          <div class="pair-qr hidden" id="pairQrBox">
+            <button class="btn" id="pairQrShow" type="button" data-i18n="显示配对二维码">显示配对二维码</button>
+            <div class="pair-qr-stage hidden" id="pairQrStage">
+              <img id="pairQrImg" alt="配对二维码">
+              <p class="muted small" data-i18n="用 Particle-1 Pocket App 扫码即可自动填入地址和 token。">用 Particle-1 Pocket App 扫码即可自动填入地址和 token。</p>
+            </div>
+          </div>
         </div>
 
         <div class="messages remote-feed" id="remoteMessages"></div>
@@ -326,7 +333,7 @@
           <div class="replay-result hidden" id="replayResult"></div>
         </div>
 
-        <p class="footer-note"><span data-i18n="Particle-1 · 由 Particle AI 创造 ·">Particle-1 · 由 Particle AI 创造 ·</span> <span id="appVersion">v0.14.0</span></p>
+        <p class="footer-note"><span data-i18n="Particle-1 · 由 Particle AI 创造 ·">Particle-1 · 由 Particle AI 创造 ·</span> <span id="appVersion">v0.15.0</span></p>
       </section>
     </main>
 

@@ -17,11 +17,14 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import org.json.JSONObject;
+
 public class MainActivity extends Activity {
     private static final String PREFS = "particle_pocket";
     private static final String KEY_URL = "gateway_url";
     private static final int FILE_CHOOSER_REQUEST = 1001;
     private static final int AUDIO_PERMISSION_REQUEST = 1002;
+    private static final int SCAN_REQUEST = 1003;
 
     private WebView webView;
     private ValueCallback<Uri[]> filePathCallback;
@@ -131,6 +134,11 @@ public class MainActivity extends Activity {
         public void resetUrl() {
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(KEY_URL).apply();
         }
+
+        @JavascriptInterface
+        public void scanCode() {
+            runOnUiThread(() -> startActivityForResult(new Intent(MainActivity.this, ScannerActivity.class), SCAN_REQUEST));
+        }
     }
 
     @Override
@@ -147,6 +155,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == SCAN_REQUEST && resultCode == RESULT_OK && data != null) {
+            String text = data.getStringExtra("scan_result");
+            if (text != null && webView != null) {
+                String js = "window.onPocketScan && window.onPocketScan(" + JSONObject.quote(text) + ")";
+                webView.evaluateJavascript(js, null);
+            }
+            return;
+        }
         if (requestCode == FILE_CHOOSER_REQUEST && filePathCallback != null) {
             Uri[] results = null;
             if (resultCode == RESULT_OK && data != null) {

@@ -33,6 +33,8 @@
     background: linear-gradient(135deg, #5b8cff, #8a5bff); color: #fff; cursor: pointer;
   }
   button:active { opacity: .85; }
+  button.secondary { background: #161c34; color: #c9d3ef; border: 1px solid #2a3354; margin-top: 10px; }
+  .hidden { display: none !important; }
   .err { color: #ff7b7b; font-size: 12px; text-align: center; margin-top: 10px; display: none; }
   .note {
     margin-top: 22px; padding: 14px; border-radius: 12px; background: #10152a; border: 1px solid #1c2440;
@@ -50,6 +52,7 @@
     <label for="url">网关地址</label>
     <input id="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://192.168.1.10:4173">
     <button id="go">连接并进入</button>
+    <button id="scan" class="secondary hidden">扫码连接</button>
     <div class="err" id="err">请输入以 http:// 或 https:// 开头的地址</div>
     <div class="note">
       <b>怎么找到地址？</b><br>
@@ -64,6 +67,7 @@
       try { saved = (window.ParticleAndroid && window.ParticleAndroid.getUrl()) || ""; } catch (e) {}
       var input = document.getElementById("url");
       var err = document.getElementById("err");
+      var scanBtn = document.getElementById("scan");
       if (saved) input.value = saved;
 
       function clean(v) {
@@ -71,6 +75,39 @@
         if (!/^https?:\/\//i.test(v)) v = "http://" + v;
         return v.replace(/\/+$/, "");
       }
+
+      if (window.ParticleAndroid && window.ParticleAndroid.scanCode) {
+        scanBtn.classList.remove("hidden");
+        scanBtn.addEventListener("click", function () {
+          window.ParticleAndroid.scanCode();
+        });
+      }
+
+      window.onPocketScan = function (text) {
+        var url = "";
+        var token = "";
+        try {
+          if (/^particle-pocket:\/\//i.test(text)) {
+            var parsed = new URL(text);
+            url = parsed.searchParams.get("url") || "";
+            token = parsed.searchParams.get("token") || "";
+          } else if (/^https?:\/\//i.test(text)) {
+            url = text;
+          }
+        } catch (e) {}
+        url = clean(url);
+        if (!/^https?:\/\/[^\s/]+/i.test(url)) {
+          err.textContent = "二维码无法识别，请扫描电脑上的配对二维码";
+          err.style.display = "block";
+          return;
+        }
+        err.style.display = "none";
+        input.value = url;
+        try { window.ParticleAndroid && window.ParticleAndroid.saveUrl(url); } catch (e) {}
+        var target = url;
+        if (token) target += (url.indexOf("?") >= 0 ? "&" : "?") + "token=" + encodeURIComponent(token);
+        location.href = target;
+      };
 
       document.getElementById("go").addEventListener("click", function () {
         var url = clean(input.value);

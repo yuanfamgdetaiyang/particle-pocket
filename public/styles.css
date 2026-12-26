@@ -412,6 +412,15 @@ button { cursor: pointer; }
 }
 .pc-pair input:focus { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
 .field-row { display: flex; gap: 8px; }
+.pair-qr { display: flex; flex-direction: column; gap: 10px; }
+.pair-qr-stage { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.pair-qr-stage img {
+  width: 200px;
+  height: 200px;
+  padding: 8px;
+  border-radius: 14px;
+  background: #fff;
+}
 .field-row input { flex: 1; min-width: 0; }
 
 .remote-feed { flex: 1; }

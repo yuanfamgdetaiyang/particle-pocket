@@ -28,6 +28,7 @@
     <h1>无法连接到网关</h1>
     <p>请确认电脑上已启动 <code>node server.mjs --port 4173</code>，并且手机和电脑连接在同一个 Wi-Fi 网络下。</p>
     <button id="retry">重试</button>
+    <button id="scan">重新扫码</button>
     <button id="change" class="ghost">更改地址</button>
   </div>
   <script>
@@ -41,6 +42,27 @@
       document.getElementById("change").addEventListener("click", function () {
         location.href = "file:///android_asset/setup.html";
       });
+      document.getElementById("scan").addEventListener("click", function () {
+        try { window.ParticleAndroid && window.ParticleAndroid.scanCode(); } catch (e) {}
+      });
+      window.onPocketScan = function (text) {
+        var url = "";
+        var token = "";
+        try {
+          if (/^particle-pocket:\/\//i.test(text)) {
+            var parsed = new URL(text);
+            url = parsed.searchParams.get("url") || "";
+            token = parsed.searchParams.get("token") || "";
+          } else if (/^https?:\/\//i.test(text)) {
+            url = text;
+          }
+        } catch (e) {}
+        if (!url) return;
+        try { window.ParticleAndroid && window.ParticleAndroid.saveUrl(url); } catch (e) {}
+        var target = url;
+        if (token) target += (url.indexOf("?") >= 0 ? "&" : "?") + "token=" + encodeURIComponent(token);
+        location.href = target;
+      };
     })();
   </script>
 </body>

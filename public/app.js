@@ -2620,7 +2620,45 @@ function initInstall() {
   });
 }
 
+function applyPairLink() {
+  const params = new URLSearchParams(location.search);
+  const token = params.get("token");
+  const gateway = params.get("gateway");
+  if (!token && !gateway) return;
+  if (token) settings.token = token;
+  if (gateway) settings.gateway = gateway.replace(/\/+$/, "");
+  saveSettings();
+  if (history.replaceState) history.replaceState(null, "", location.pathname + location.hash);
+}
+
+async function initPairQr() {
+  const box = $("#pairQrBox");
+  if (!box) return;
+  try {
+    const res = await fetch("/api/pair");
+    if (!res.ok) return;
+    const info = await res.json();
+    if (!info.lan || !info.urls || !info.urls.length) return;
+    box.classList.remove("hidden");
+  } catch {
+    return;
+  }
+  const show = $("#pairQrShow");
+  if (show) {
+    show.addEventListener("click", () => {
+      const stage = $("#pairQrStage");
+      if (!stage.classList.contains("hidden")) {
+        stage.classList.add("hidden");
+        return;
+      }
+      $("#pairQrImg").src = `/api/pair/qr.svg?t=${Date.now()}`;
+      stage.classList.remove("hidden");
+    });
+  }
+}
+
 function boot() {
+  applyPairLink();
   applyTheme();
   applyI18n();
   fillSettings();
@@ -2629,6 +2667,7 @@ function boot() {
   applySimpleMode();
   initInstall();
   initOfflineBar();
+  initPairQr();
   loadHiveState();
   loadMcp();
 
@@ -2648,7 +2687,7 @@ function boot() {
     })
     .catch(() => {});
 
-  if (settings.gateway) connectRemote(true);
+  if (settings.gateway || settings.token) connectRemote(true);
 
   if (window.matchMedia) {
     window.matchMedia("(prefers-color-scheme: light)").addEventListener?.("change", () => {
