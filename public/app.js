@@ -2654,6 +2654,14 @@ async function initPairQr() {
       $("#pairQrImg").src = `/api/pair/qr.svg?t=${Date.now()}`;
       stage.classList.remove("hidden");
     });
+    const usbBtn = $("#pairUsbShow");
+    if (usbBtn) {
+      usbBtn.addEventListener("click", () => {
+        $("#pairUsbImg").src = `/api/pair/qr.svg?usb=1&t=${Date.now()}`;
+        $("#pairUsbImg").classList.remove("hidden");
+        $("#pairUsbHint").classList.remove("hidden");
+      });
+    }
   }
 }
 

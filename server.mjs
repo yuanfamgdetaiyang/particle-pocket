@@ -597,7 +597,7 @@ function testMcpServer(server) {
       params: {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "particle-pocket", version: "0.19.0" },
+        clientInfo: { name: "particle-pocket", version: "0.20.0" },
       },
     });
   });
@@ -667,7 +667,7 @@ function createMcpClient(server) {
     await request("initialize", {
       protocolVersion: "2024-11-05",
       capabilities: {},
-      clientInfo: { name: "particle-pocket", version: "0.19.0" },
+      clientInfo: { name: "particle-pocket", version: "0.20.0" },
     });
     notify("notifications/initialized");
   })();
@@ -861,11 +861,15 @@ async function handleApi(req, res, url) {
         lan: LAN,
         tokenRequired: Boolean(TOKEN),
         urls: addrs.map((a) => `http://${a}:${PORT}`),
+        usbUrl: `http://127.0.0.1:${PORT}`,
       });
     }
-    if (!LAN || !addrs.length) return sendJson(res, 400, { error: "请使用 npm run lan 启动网关" });
-    const idx = Math.max(0, Math.min(addrs.length - 1, Number(url.searchParams.get("i") || 0) || 0));
-    const payload = `particle-pocket://pair?url=${encodeURIComponent(`http://${addrs[idx]}:${PORT}`)}&token=${encodeURIComponent(TOKEN)}`;
+    const usbMode = url.searchParams.get("usb") === "1";
+    if (!usbMode && !LAN) return sendJson(res, 400, { error: "请使用 npm run lan 启动网关" });
+    if (!usbMode && !addrs.length) return sendJson(res, 400, { error: "没有可用的局域网地址" });
+    const idx = Math.max(0, Math.min(Math.max(0, addrs.length - 1), Number(url.searchParams.get("i") || 0) || 0));
+    const targetUrl = usbMode ? `http://127.0.0.1:${PORT}` : `http://${addrs[idx]}:${PORT}`;
+    const payload = `particle-pocket://pair?url=${encodeURIComponent(targetUrl)}&token=${encodeURIComponent(TOKEN)}`;
     res.writeHead(200, { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "no-store" });
     res.end(qrSvg(payload));
     return;
@@ -897,7 +901,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       ok: true,
       name: "particle-pocket",
-      version: "0.19.0",
+      version: "0.20.0",
       mode: config.mode,
       tokenRequired: Boolean(TOKEN),
       host: HOST,

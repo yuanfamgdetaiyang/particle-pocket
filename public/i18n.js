@@ -62,6 +62,8 @@ export const DICT = {
     "文件访问权限": "File access",
     "扫描存储": "Scan storage",
     "未授予「所有文件访问权限」：先点「文件访问权限」开启。": "All-files access is not granted: tap \"File access\" above to enable it.",
+    "USB 连接二维码": "USB connection QR code",
+    "手机用 USB 线连接电脑并开启 USB 调试，在电脑运行 npm run usb 后扫描上面的二维码。": "Connect the phone to the PC with a USB cable, enable USB debugging, run npm run usb on the PC, then scan the QR code above.",
     "连接": "Connect",
     "配对 token（仅 --lan 模式需要）": "Pairing token (only for --lan)",
     "在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。":
@@ -258,6 +260,8 @@ export const DICT = {
     "文件访问权限": "ファイルアクセス権限",
     "扫描存储": "ストレージをスキャン",
     "未授予「所有文件访问权限」：先点「文件访问权限」开启。": "「すべてのファイルへのアクセス」が許可されていません：上の「ファイルアクセス権限」から有効にしてください。",
+    "USB 连接二维码": "USB 接続 QR コード",
+    "手机用 USB 线连接电脑并开启 USB 调试，在电脑运行 npm run usb 后扫描上面的二维码。": "スマホを USB ケーブルで PC に接続し USB デバッグを有効にして、PC で npm run usb を実行してから上の QR コードをスキャンしてください。",
     "连接": "接続",
     "配对 token（仅 --lan 模式需要）": "ペアリング token（--lan モードのみ）",
     "在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。":
@@ -451,6 +455,8 @@ export const DICT = {
     "文件访问权限": "파일 접근 권한",
     "扫描存储": "저장공간 스캔",
     "未授予「所有文件访问权限」：先点「文件访问权限」开启。": "「모든 파일 접근」 권한이 없습니다. 위의 「파일 접근 권한」을 눌러 허용하세요.",
+    "USB 连接二维码": "USB 연결 QR 코드",
+    "手机用 USB 线连接电脑并开启 USB 调试，在电脑运行 npm run usb 后扫描上面的二维码。": "휴대폰을 USB 케이블로 PC에 연결하고 USB 디버깅을 켠 뒤, PC에서 npm run usb를 실행한 다음 위 QR 코드를 스캔하세요.",
     "连接": "연결",
     "配对 token（仅 --lan 模式需要）": "페어링 token (--lan 모드만 필요)",
     "在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。":
@@ -644,6 +650,8 @@ export const DICT = {
     "文件访问权限": "Доступ к файлам",
     "扫描存储": "Сканировать память",
     "未授予「所有文件访问权限」：先点「文件访问权限」开启。": "Нет доступа ко всем файлам: нажмите «Доступ к файлам» выше и включите его.",
+    "USB 连接二维码": "QR-код для подключения по USB",
+    "手机用 USB 线连接电脑并开启 USB 调试，在电脑运行 npm run usb 后扫描上面的二维码。": "Подключите телефон к ПК по USB-кабелю, включите отладку по USB, выполните npm run usb на ПК и отсканируйте QR-код выше.",
     "连接": "Подключить",
     "配对 token（仅 --lan 模式需要）": "Токен пары (только для --lan)",
     "在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。":
@@ -837,6 +845,8 @@ export const DICT = {
     "文件访问权限": "Acceso a archivos",
     "扫描存储": "Escanear almacenamiento",
     "未授予「所有文件访问权限」：先点「文件访问权限」开启。": "No se ha concedido el acceso a todos los archivos: pulsa «Acceso a archivos» arriba para activarlo.",
+    "USB 连接二维码": "Código QR para conexión USB",
+    "手机用 USB 线连接电脑并开启 USB 调试，在电脑运行 npm run usb 后扫描上面的二维码。": "Conecta el teléfono al PC con un cable USB, activa la depuración USB, ejecuta npm run usb en el PC y escanea el código QR de arriba.",
     "连接": "Conectar",
     "配对 token（仅 --lan 模式需要）": "Token de emparejamiento (solo para --lan)",
     "在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。":
