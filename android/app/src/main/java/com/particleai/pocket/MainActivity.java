@@ -3,6 +3,7 @@ package com.particleai.pocket;
 import android.Manifest;
 import android.app.Activity;
 import android.content.pm.PackageManager;
+import android.content.SharedPreferences;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -97,6 +98,22 @@ public class MainActivity extends Activity {
         });
 
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                super.onPageStarted(view, url, favicon);
+                try {
+                    Uri uri = Uri.parse(url);
+                    if (uri.getScheme() != null && uri.getScheme().startsWith("http")) {
+                        SharedPreferences.Editor editor = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
+                        editor.putString("agent_url", uri.getScheme() + "://" + uri.getAuthority());
+                        String token = uri.getQueryParameter("token");
+                        if (token != null && !token.isEmpty()) editor.putString("agent_token", token);
+                        editor.apply();
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
@@ -195,78 +212,48 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean openApp(String name) {
-            boolean ok = launchAppByName(name);
-            return ok;
+            return PhoneActions.openApp(MainActivity.this, name);
+        }
+
+        @JavascriptInterface
+        public void setAgentConfig(String gateway, String token) {
+            String base = gateway == null ? "" : gateway.trim().replaceAll("/+$", "");
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString("agent_url", base)
+                    .putString("agent_token", token == null ? "" : token)
+                    .apply();
+        }
+
+        @JavascriptInterface
+        public boolean backgroundAgentRunning() {
+            return PocketAccessibilityService.isReady();
         }
 
         @JavascriptInterface
         public boolean hasAllFilesAccess() {
-            return MainActivity.this.hasAllFilesAccess();
+            return PhoneActions.hasAllFilesAccess(MainActivity.this);
         }
 
         @JavascriptInterface
         public void openAllFilesAccessSettings() {
             runOnUiThread(() -> {
-                try {
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                        Intent intent = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                        intent.setData(Uri.parse("package:" + getPackageName()));
-                        startActivity(intent);
-                    } else {
-                        requestPermissions(new String[]{
-                                Manifest.permission.READ_EXTERNAL_STORAGE,
-                                Manifest.permission.WRITE_EXTERNAL_STORAGE
-                        }, 3001);
-                    }
-                } catch (Exception e) {
-                    try {
-                        Intent fallback = new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
-                        startActivity(fallback);
-                    } catch (Exception ignored) {
-                    }
-                }
+                PhoneActions.openAllFilesSettings(MainActivity.this);
             });
         }
 
         @JavascriptInterface
         public String scanStorage() {
-            return scanStorageJson();
+            return PhoneActions.scanStorageJson(MainActivity.this);
         }
 
         @JavascriptInterface
         public String deleteFiles(String pathsJson) {
-            return deleteFilesJson(pathsJson);
+            return PhoneActions.deleteFilesJson(pathsJson);
         }
 
         @JavascriptInterface
         public boolean openSystemSettings(String page) {
-            String action = android.provider.Settings.ACTION_SETTINGS;
-            String p = page == null ? "" : page;
-            if ("storage".equals(p)) action = "android.settings.INTERNAL_STORAGE_SETTINGS";
-            else if ("apps".equals(p)) action = android.provider.Settings.ACTION_APPLICATION_SETTINGS;
-            else if ("battery".equals(p)) action = android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS;
-            else if ("display".equals(p)) action = android.provider.Settings.ACTION_DISPLAY_SETTINGS;
-            else if ("sound".equals(p)) action = android.provider.Settings.ACTION_SOUND_SETTINGS;
-            else if ("wifi".equals(p)) action = android.provider.Settings.ACTION_WIFI_SETTINGS;
-            else if ("accessibility".equals(p)) action = android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS;
-            else if ("notifications".equals(p)) action = android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS;
-            else if ("privacy".equals(p)) action = "android.settings.PRIVACY_SETTINGS";
-            final String finalAction = action;
-            runOnUiThread(() -> {
-                try {
-                    Intent intent = new Intent(finalAction);
-                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(intent);
-                } catch (Exception e) {
-                    try {
-                        Intent fallback = new Intent(android.provider.Settings.ACTION_SETTINGS);
-                        fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        startActivity(fallback);
-                    } catch (Exception ignored) {
-                    }
-                }
-            });
-            return true;
+            return PhoneActions.openSettings(MainActivity.this, page);
         }
     }
 

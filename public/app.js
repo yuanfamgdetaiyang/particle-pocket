@@ -2857,7 +2857,10 @@ async function execPhoneCommand(cmd) {
 
 async function phoneAgentPoll() {
   const bridge = phoneBridge();
-  if (!bridge || document.hidden) return;
+  if (!bridge) return;
+  if (bridge.setAgentConfig) bridge.setAgentConfig(gatewayBase(), settings.token || "");
+  if (bridge.backgroundAgentRunning && bridge.backgroundAgentRunning()) return;
+  if (document.hidden) return;
   try {
     const res = await fetch(gatewayUrl("/api/phone/poll"), {
       method: "POST",

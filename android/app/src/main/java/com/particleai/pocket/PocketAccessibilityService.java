@@ -5,6 +5,7 @@ import android.accessibilityservice.GestureDescription;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.os.Bundle;
@@ -14,8 +15,19 @@ import android.view.accessibility.AccessibilityNodeInfo;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+
 public class PocketAccessibilityService extends AccessibilityService {
+    private static final String PREFS = "particle_pocket";
     private static volatile PocketAccessibilityService instance;
+    private volatile boolean polling = false;
+    private Thread pollThread;
 
     public static boolean isReady() {
         return instance != null;
@@ -25,12 +37,154 @@ public class PocketAccessibilityService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
+        startPolling();
     }
 
     @Override
     public void onDestroy() {
+        polling = false;
+        if (pollThread != null) pollThread.interrupt();
         if (instance == this) instance = null;
         super.onDestroy();
+    }
+
+    private void startPolling() {
+        if (polling) return;
+        polling = true;
+        pollThread = new Thread(() -> {
+            while (polling) {
+                boolean handled = false;
+                try {
+                    SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+                    String base = prefs.getString("agent_url", "");
+                    String token = prefs.getString("agent_token", "");
+                    if (base != null && !base.isEmpty()) {
+                        handled = pollOnce(base, token == null ? "" : token);
+                    }
+                } catch (Exception ignored) {
+                }
+                try {
+                    Thread.sleep(handled ? 150 : 1300);
+                } catch (InterruptedException e) {
+                    break;
+                }
+            }
+        }, "pocket-agent-poll");
+        pollThread.setDaemon(true);
+        pollThread.start();
+    }
+
+    private boolean pollOnce(String base, String token) throws Exception {
+        String url = base + "/api/phone/poll" + (token.isEmpty() ? "" : "?token=" + URLEncoder.encode(token, "UTF-8"));
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setConnectTimeout(3000);
+        conn.setReadTimeout(5000);
+        conn.setRequestMethod("POST");
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", "application/json");
+        JSONObject body = new JSONObject();
+        body.put("accessibility", true);
+        body.put("platform", "android");
+        body.put("background", true);
+        try (OutputStream os = conn.getOutputStream()) {
+            os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        if (conn.getResponseCode() != 200) return false;
+        String text = readStream(conn.getInputStream());
+        conn.disconnect();
+        JSONObject msg = new JSONObject(text);
+        if (!msg.has("command") || msg.isNull("command")) return false;
+        JSONObject command = msg.getJSONObject("command");
+        JSONObject outcome = executeCommand(command);
+        outcome.put("id", command.optString("id"));
+        String resultUrl = base + "/api/phone/result" + (token.isEmpty() ? "" : "?token=" + URLEncoder.encode(token, "UTF-8"));
+        HttpURLConnection post = (HttpURLConnection) new URL(resultUrl).openConnection();
+        post.setConnectTimeout(3000);
+        post.setReadTimeout(5000);
+        post.setRequestMethod("POST");
+        post.setDoOutput(true);
+        post.setRequestProperty("Content-Type", "application/json");
+        try (OutputStream os = post.getOutputStream()) {
+            os.write(outcome.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        post.getResponseCode();
+        post.disconnect();
+        return true;
+    }
+
+    private static String readStream(InputStream in) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[4096];
+        int n;
+        while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+        return out.toString("UTF-8");
+    }
+
+    private JSONObject executeCommand(JSONObject cmd) {
+        JSONObject out = new JSONObject();
+        try {
+            String action = cmd.optString("action");
+            boolean ok = false;
+            Object result = "";
+            Context context = getApplicationContext();
+            switch (action) {
+                case "read_screen":
+                    ok = true;
+                    result = readScreenJson();
+                    break;
+                case "tap_text":
+                    ok = tapText(cmd.optString("text"));
+                    break;
+                case "tap":
+                    ok = tapAt((float) cmd.optDouble("x"), (float) cmd.optDouble("y"));
+                    break;
+                case "input":
+                    ok = setText(cmd.optString("text"));
+                    break;
+                case "back":
+                case "home":
+                case "recents":
+                    ok = globalAction(action);
+                    break;
+                case "swipe":
+                    ok = swipe((float) cmd.optDouble("x1"), (float) cmd.optDouble("y1"),
+                            (float) cmd.optDouble("x2"), (float) cmd.optDouble("y2"), 300);
+                    break;
+                case "open_app":
+                    ok = PhoneActions.openApp(context, cmd.optString("name"));
+                    break;
+                case "open_settings":
+                    ok = PhoneActions.openSettings(context, cmd.optString("page"));
+                    break;
+                case "scan_storage":
+                case "storage_overview":
+                    ok = true;
+                    result = PhoneActions.scanStorageJson(context);
+                    break;
+                case "delete_files": {
+                    JSONArray paths = cmd.optJSONArray("paths");
+                    String raw = PhoneActions.deleteFilesJson(paths == null ? "[]" : paths.toString());
+                    result = raw;
+                    ok = raw.contains("\"ok\":true");
+                    break;
+                }
+                case "open_files_access":
+                    ok = PhoneActions.openAllFilesSettings(context);
+                    break;
+                default:
+                    result = "未知动作：" + action;
+                    break;
+            }
+            out.put("ok", ok);
+            out.put("result", result);
+        } catch (Exception e) {
+            try {
+                out.put("ok", false);
+                out.put("result", String.valueOf(e.getMessage()));
+            } catch (Exception ignored) {
+            }
+        }
+        return out;
     }
 
     @Override

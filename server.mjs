@@ -597,7 +597,7 @@ function testMcpServer(server) {
       params: {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "particle-pocket", version: "0.18.0" },
+        clientInfo: { name: "particle-pocket", version: "0.19.0" },
       },
     });
   });
@@ -667,7 +667,7 @@ function createMcpClient(server) {
     await request("initialize", {
       protocolVersion: "2024-11-05",
       capabilities: {},
-      clientInfo: { name: "particle-pocket", version: "0.18.0" },
+      clientInfo: { name: "particle-pocket", version: "0.19.0" },
     });
     notify("notifications/initialized");
   })();
@@ -897,7 +897,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       ok: true,
       name: "particle-pocket",
-      version: "0.18.0",
+      version: "0.19.0",
       mode: config.mode,
       tokenRequired: Boolean(TOKEN),
       host: HOST,
