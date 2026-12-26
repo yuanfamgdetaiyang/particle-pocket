@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Particle-1 Pocket</string>
+    <string name="accessibility_description">让 Particle-1 读取当前屏幕并点击、输入、滑动来替你操作手机上的应用。数据只在本机处理，操作由你发起。</string>
 </resources>

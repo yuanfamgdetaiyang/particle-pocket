@@ -421,6 +421,20 @@ button { cursor: pointer; }
   border-radius: 14px;
   background: #fff;
 }
+.a11y-screen { display: flex; flex-direction: column; gap: 6px; max-height: 200px; overflow: auto; }
+.a11y-node {
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.a11y-log { max-height: 160px; overflow: auto; display: flex; flex-direction: column; gap: 4px; margin-top: 6px; color: var(--muted); }
 .field-row input { flex: 1; min-width: 0; }
 
 .remote-feed { flex: 1; }

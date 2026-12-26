@@ -596,7 +596,7 @@ function testMcpServer(server) {
       params: {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "particle-pocket", version: "0.15.0" },
+        clientInfo: { name: "particle-pocket", version: "0.16.0" },
       },
     });
   });
@@ -666,7 +666,7 @@ function createMcpClient(server) {
     await request("initialize", {
       protocolVersion: "2024-11-05",
       capabilities: {},
-      clientInfo: { name: "particle-pocket", version: "0.15.0" },
+      clientInfo: { name: "particle-pocket", version: "0.16.0" },
     });
     notify("notifications/initialized");
   })();
@@ -896,7 +896,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       ok: true,
       name: "particle-pocket",
-      version: "0.15.0",
+      version: "0.16.0",
       mode: config.mode,
       tokenRequired: Boolean(TOKEN),
       host: HOST,
@@ -925,6 +925,35 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && pathname === "/api/chat") {
     const body = await readBody(req);
     return handleChat(req, res, body);
+  }
+
+  if (req.method === "POST" && pathname === "/api/phone/step") {
+    const body = await readBody(req);
+    const goal = String(body.goal || "").trim().slice(0, 600);
+    const screen = String(body.screen || "").slice(0, 6000);
+    if (!goal) return sendJson(res, 400, { error: "缺少目标" });
+    const channel = { ...config, ...(body.channel || {}) };
+    if (body.channel && !body.channel.apiKey && config.apiKey) channel.apiKey = config.apiKey;
+    const system = `你是一台 Android 手机的自动化操作员。根据用户目标和当前屏幕信息，每一步只输出一个 JSON 对象，不要输出 Markdown 或解释。可用动作：
+{"action":"tap_text","text":"要点击的可见文字"}
+{"action":"tap","x":123,"y":456}
+{"action":"input","text":"要输入的文字"}
+{"action":"back"}
+{"action":"home"}
+{"action":"recents"}
+{"action":"swipe","x1":500,"y1":1500,"x2":500,"y2":500}
+{"action":"open_app","name":"应用名称"}
+{"action":"done","summary":"完成情况"}
+坐标基于手机屏幕像素；优先使用 tap_text。一次只做一个动作，等下一步屏幕信息再继续。目标已完成时返回 done。`;
+    openSse(res);
+    try {
+      await streamReply(channel, [{ role: "user", content: `目标：${goal}\n\n当前屏幕：\n${screen}\n\n请输出下一步动作。` }], (delta) => sseWrite(res, { delta }), system);
+      sseWrite(res, { done: true });
+    } catch (error) {
+      sseWrite(res, { error: error?.message || String(error) });
+    }
+    res.end();
+    return;
   }
 
   if (req.method === "GET" && pathname === "/api/session") {

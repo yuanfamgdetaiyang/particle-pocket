@@ -101,9 +101,11 @@ npm run pocket       # 另开一个终端，加入共享会话（可选）
 
 ### Android 安装包（APK）
 
-[Releases](https://github.com/yuanfamgdetaiyang/particle-pocket/releases) 提供 `particle-pocket-0.15.0.apk`（约 310 KB）。安装后首次打开会先要求填写电脑网关地址（例如 `http://192.168.1.10:4173`），进入后再在「电脑」页填入同一个 token；之后每次打开会直接进入。语音输入会请求麦克风权限。
+[Releases](https://github.com/yuanfamgdetaiyang/particle-pocket/releases) 提供 `particle-pocket-0.16.0.apk`（约 310 KB）。安装后首次打开会先要求填写电脑网关地址（例如 `http://192.168.1.10:4173`），进入后再在「电脑」页填入同一个 token；之后每次打开会直接进入。语音输入会请求麦克风权限。
 
 **扫码直连**：电脑端用 `npm run lan` 启动网关后，在本机浏览器打开 <http://127.0.0.1:4173> →「电脑」页 →「显示配对二维码」，手机 App 首页点「扫码连接」对准屏幕上的二维码，就会自动填入局域网地址和 token 并直接连上，不需要手动输入。
+
+**手机操控**：APK 的「设置」页会多出一张「手机操控」卡片。点「开启无障碍权限」跳到系统设置启用 Particle-1 Pocket 的无障碍服务后，可以读取当前屏幕、点按屏幕上的可见元素、向输入框写入文字、返回/主页/最近任务。接入真实模型后，在输入框说一句目标（例如「打开设置并把深色模式打开」），Particle-1 会读取当前屏幕并一步步执行，最多 8 步；演示模式只支持手动操作。无障碍权限只在本机使用，所有操作都由你主动发起。
 
 自己从源码编译（需要 JDK 17、Android SDK 35、Gradle 8.10+）：
 

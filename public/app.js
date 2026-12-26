@@ -2657,6 +2657,182 @@ async function initPairQr() {
   }
 }
 
+/* ───────────── Android 手机操控 ───────────── */
+
+function phoneBridge() {
+  return window.ParticleAndroid && window.ParticleAndroid.readScreenJson ? window.ParticleAndroid : null;
+}
+
+function phoneLog(text) {
+  const box = $("#a11yLog");
+  if (!box) return;
+  const line = document.createElement("div");
+  line.textContent = text;
+  box.appendChild(line);
+  box.scrollTop = box.scrollHeight;
+}
+
+function phoneStatus() {
+  const status = $("#a11yStatus");
+  const bridge = phoneBridge();
+  if (!status || !bridge) return false;
+  const on = Boolean(bridge.accessibilityEnabled());
+  status.textContent = t(on ? "无障碍已开启" : "无障碍未开启：点上面的按钮，在系统设置里打开 Particle-1 Pocket 的无障碍服务。");
+  return on;
+}
+
+function renderPhoneScreen() {
+  const box = $("#a11yScreen");
+  const bridge = phoneBridge();
+  if (!box || !bridge) return;
+  let data;
+  try {
+    data = JSON.parse(bridge.readScreenJson());
+  } catch {
+    data = { nodes: [] };
+  }
+  box.innerHTML = "";
+  const nodes = Array.isArray(data.nodes) ? data.nodes : [];
+  if (!nodes.length) {
+    const empty = document.createElement("div");
+    empty.className = "muted small";
+    empty.textContent = t("无障碍未开启：点上面的按钮，在系统设置里打开 Particle-1 Pocket 的无障碍服务。");
+    box.appendChild(empty);
+    return;
+  }
+  const head = document.createElement("div");
+  head.className = "muted small";
+  head.textContent = `${data.pkg || ""} · ${nodes.length}`;
+  box.appendChild(head);
+  for (const n of nodes) {
+    const label = n.t || n.d || (n.cls ? n.cls.split(".").pop() : "");
+    if (!label) continue;
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "a11y-node";
+    row.textContent = `${n.c ? "▸ " : "· "}${label}`;
+    row.addEventListener("click", () => {
+      let ok = false;
+      if (n.t || n.d) ok = bridge.tapText(n.t || n.d);
+      if (!ok && Array.isArray(n.b)) ok = bridge.tapAt((n.b[0] + n.b[2]) / 2, (n.b[1] + n.b[3]) / 2);
+      phoneLog(ok ? `点击：${label}` : `点击失败：${label}`);
+    });
+    box.appendChild(row);
+  }
+}
+
+function phoneScreenText(screen) {
+  const lines = (screen.nodes || [])
+    .map((n, i) => {
+      const flags = `${n.c ? " 可点击" : ""}${n.e ? " 可输入" : ""}${n.f ? " 已聚焦" : ""}`;
+      return `${i}. ${n.t || n.d || "（无文字）"}${flags} 位置:${Array.isArray(n.b) ? n.b.join(",") : ""}`;
+    })
+    .join("\n");
+  return `当前应用：${screen.pkg || "未知"}\n屏幕元素：\n${lines.slice(0, 4000)}`;
+}
+
+function parsePhoneAction(text) {
+  const match = String(text).match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  try {
+    const obj = JSON.parse(match[0]);
+    return obj && typeof obj.action === "string" ? obj : null;
+  } catch {
+    return null;
+  }
+}
+
+async function runPhoneGoal(goal) {
+  const bridge = phoneBridge();
+  if (!bridge) return;
+  if (settings.mode !== "openai") {
+    phoneLog(t("演示模式无法操作手机：请先在模型频道接入真实模型。"));
+    return;
+  }
+  const btn = $("#a11yRun");
+  if (btn) btn.disabled = true;
+  phoneLog(`目标：${goal}`);
+  try {
+    for (let step = 0; step < 8; step++) {
+      let screen;
+      try {
+        screen = JSON.parse(bridge.readScreenJson());
+      } catch {
+        screen = { nodes: [] };
+      }
+      const res = await fetch("/api/phone/step", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          goal,
+          screen: phoneScreenText(screen),
+          channel: { mode: settings.mode, baseUrl: settings.baseUrl, model: settings.model, apiKey: settings.apiKey },
+        }),
+      });
+      if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+      let text = "";
+      for await (const ev of readSse(res)) {
+        if (ev.delta) text += ev.delta;
+        else if (ev.error) throw new Error(ev.error);
+      }
+      const action = parsePhoneAction(text);
+      if (!action) {
+        phoneLog(`模型回复无法解析：${text.slice(0, 120)}`);
+        break;
+      }
+      if (action.action === "done") {
+        phoneLog(action.summary || "完成");
+        break;
+      }
+      phoneLog(`步骤 ${step + 1}：${action.action}${action.text ? ` ${action.text}` : ""}${action.name ? ` ${action.name}` : ""}`);
+      let ok = false;
+      if (action.action === "tap_text") ok = bridge.tapText(String(action.text || ""));
+      else if (action.action === "tap") ok = bridge.tapAt(Number(action.x || 0), Number(action.y || 0));
+      else if (action.action === "input") ok = bridge.setText(String(action.text || ""));
+      else if (action.action === "back" || action.action === "home" || action.action === "recents") ok = bridge.globalAction(action.action);
+      else if (action.action === "swipe") ok = bridge.swipe(Number(action.x1), Number(action.y1), Number(action.x2), Number(action.y2), 300);
+      else if (action.action === "open_app") ok = bridge.openApp(String(action.name || ""));
+      phoneLog(ok ? "✓ 已执行" : "✗ 执行失败（可能未找到元素）");
+      await new Promise((resolve) => setTimeout(resolve, 900));
+    }
+  } catch (error) {
+    phoneLog(`失败：${error.message}`);
+  } finally {
+    if (btn) btn.disabled = false;
+    phoneStatus();
+  }
+}
+
+function initAndroidCtl() {
+  const card = $("#androidCtlCard");
+  const bridge = phoneBridge();
+  if (!card || !bridge) return;
+  card.classList.remove("hidden");
+  phoneStatus();
+  window.addEventListener("focus", () => phoneStatus());
+  $("#a11yEnable")?.addEventListener("click", () => bridge.openAccessibilitySettings());
+  $("#a11yRead")?.addEventListener("click", () => {
+    phoneStatus();
+    renderPhoneScreen();
+  });
+  $("#a11yBack")?.addEventListener("click", () => bridge.globalAction("back"));
+  $("#a11yHome")?.addEventListener("click", () => bridge.globalAction("home"));
+  $("#a11yRecents")?.addEventListener("click", () => bridge.globalAction("recents"));
+  $("#a11ySendText")?.addEventListener("click", () => {
+    const input = $("#a11yText");
+    const value = input.value;
+    if (!value) return;
+    const ok = bridge.setText(value);
+    phoneLog(ok ? `已输入：${value}` : "没有找到可输入的输入框");
+    if (ok) input.value = "";
+  });
+  $("#a11yRun")?.addEventListener("click", () => {
+    const input = $("#a11yGoal");
+    const goal = input.value.trim();
+    if (goal) runPhoneGoal(goal);
+  });
+}
+
 function boot() {
   applyPairLink();
   applyTheme();
@@ -2668,6 +2844,7 @@ function boot() {
   initInstall();
   initOfflineBar();
   initPairQr();
+  initAndroidCtl();
   loadHiveState();
   loadMcp();
 

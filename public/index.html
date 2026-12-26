@@ -319,6 +319,28 @@
           </div>
         </div>
 
+        <div class="card hidden" id="androidCtlCard">
+          <h3 data-i18n="手机操控">手机操控</h3>
+          <p class="muted small" id="a11yStatus"></p>
+          <div class="actions wrap">
+            <button class="btn" id="a11yEnable" type="button" data-i18n="开启无障碍权限">开启无障碍权限</button>
+            <button class="btn" id="a11yRead" type="button" data-i18n="读取屏幕">读取屏幕</button>
+            <button class="btn" id="a11yBack" type="button" data-i18n="返回">返回</button>
+            <button class="btn" id="a11yHome" type="button" data-i18n="主页">主页</button>
+            <button class="btn" id="a11yRecents" type="button" data-i18n="最近任务">最近任务</button>
+          </div>
+          <div class="field-row">
+            <input id="a11yText" type="text" placeholder="输入文字（发送到当前输入框）" spellcheck="false" data-i18n-placeholder="输入文字（发送到当前输入框）">
+            <button class="btn" id="a11ySendText" type="button" data-i18n="输入">输入</button>
+          </div>
+          <div class="field-row">
+            <input id="a11yGoal" type="text" placeholder="让 Particle-1 操作手机…" spellcheck="false" data-i18n-placeholder="让 Particle-1 操作手机…">
+            <button class="btn primary" id="a11yRun" type="button" data-i18n="开始">开始</button>
+          </div>
+          <div class="a11y-screen" id="a11yScreen"></div>
+          <div class="a11y-log small" id="a11yLog"></div>
+        </div>
+
         <div class="card">
           <h3 data-i18n="数据">数据</h3>
           <div class="actions wrap">
@@ -333,7 +355,7 @@
           <div class="replay-result hidden" id="replayResult"></div>
         </div>
 
-        <p class="footer-note"><span data-i18n="Particle-1 · 由 Particle AI 创造 ·">Particle-1 · 由 Particle AI 创造 ·</span> <span id="appVersion">v0.15.0</span></p>
+        <p class="footer-note"><span data-i18n="Particle-1 · 由 Particle AI 创造 ·">Particle-1 · 由 Particle AI 创造 ·</span> <span id="appVersion">v0.16.0</span></p>
       </section>
     </main>
 

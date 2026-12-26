@@ -139,6 +139,59 @@ public class MainActivity extends Activity {
         public void scanCode() {
             runOnUiThread(() -> startActivityForResult(new Intent(MainActivity.this, ScannerActivity.class), SCAN_REQUEST));
         }
+
+        @JavascriptInterface
+        public boolean accessibilityEnabled() {
+            return PocketAccessibilityService.isReady();
+        }
+
+        @JavascriptInterface
+        public void openAccessibilitySettings() {
+            runOnUiThread(() -> {
+                try {
+                    Intent intent = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(intent);
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String readScreenJson() {
+            return PocketAccessibilityService.readScreenJson();
+        }
+
+        @JavascriptInterface
+        public boolean tapText(String text) {
+            return PocketAccessibilityService.tapText(text);
+        }
+
+        @JavascriptInterface
+        public boolean tapAt(double x, double y) {
+            return PocketAccessibilityService.tapAt((float) x, (float) y);
+        }
+
+        @JavascriptInterface
+        public boolean setText(String text) {
+            return PocketAccessibilityService.setText(text);
+        }
+
+        @JavascriptInterface
+        public boolean swipe(double x1, double y1, double x2, double y2, int duration) {
+            return PocketAccessibilityService.swipe((float) x1, (float) y1, (float) x2, (float) y2, duration);
+        }
+
+        @JavascriptInterface
+        public boolean globalAction(String action) {
+            return PocketAccessibilityService.globalAction(action);
+        }
+
+        @JavascriptInterface
+        public boolean openApp(String name) {
+            boolean ok = launchAppByName(name);
+            return ok;
+        }
     }
 
     @Override
@@ -177,6 +230,31 @@ public class MainActivity extends Activity {
             filePathCallback.onReceiveValue(results);
             filePathCallback = null;
         }
+    }
+
+    private boolean launchAppByName(String name) {
+        if (name == null || name.trim().isEmpty()) return false;
+        String target = name.trim().toLowerCase();
+        android.content.Intent main = new android.content.Intent(android.content.Intent.ACTION_MAIN, null);
+        main.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+        java.util.List<android.content.pm.ResolveInfo> apps =
+                getPackageManager().queryIntentActivities(main, 0);
+        for (android.content.pm.ResolveInfo ri : apps) {
+            String label = String.valueOf(ri.loadLabel(getPackageManager())).toLowerCase();
+            String pkg = ri.activityInfo.packageName.toLowerCase();
+            if (label.equals(target) || label.contains(target) || pkg.contains(target)) {
+                android.content.Intent launch = new android.content.Intent(android.content.Intent.ACTION_MAIN);
+                launch.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
+                launch.setComponent(new android.content.ComponentName(ri.activityInfo.packageName, ri.activityInfo.name));
+                launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                try {
+                    startActivity(launch);
+                    return true;
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return false;
     }
 
     @Override
