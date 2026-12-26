@@ -96,6 +96,7 @@ let config = { ...DEFAULT_CONFIG, ...(await readJson(CONFIG_FILE, {})) };
 let session = await readJson(SESSION_FILE, { messages: [], updatedAt: null });
 if (!Array.isArray(session.messages)) session = { messages: [], updatedAt: null };
 let replays = await readJson(REPLAYS_FILE, {});
+const phoneRelay = { queue: [], waiters: new Map(), lastSeen: 0, info: { accessibility: false }, lastResult: null };
 if (!replays || typeof replays !== "object" || Array.isArray(replays)) replays = {};
 
 function publicConfig() {
@@ -596,7 +597,7 @@ function testMcpServer(server) {
       params: {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "particle-pocket", version: "0.16.0" },
+        clientInfo: { name: "particle-pocket", version: "0.17.0" },
       },
     });
   });
@@ -666,7 +667,7 @@ function createMcpClient(server) {
     await request("initialize", {
       protocolVersion: "2024-11-05",
       capabilities: {},
-      clientInfo: { name: "particle-pocket", version: "0.16.0" },
+      clientInfo: { name: "particle-pocket", version: "0.17.0" },
     });
     notify("notifications/initialized");
   })();
@@ -896,7 +897,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       ok: true,
       name: "particle-pocket",
-      version: "0.16.0",
+      version: "0.17.0",
       mode: config.mode,
       tokenRequired: Boolean(TOKEN),
       host: HOST,
@@ -925,6 +926,64 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && pathname === "/api/chat") {
     const body = await readBody(req);
     return handleChat(req, res, body);
+  }
+
+  if (req.method === "GET" && pathname === "/api/phone/status") {
+    return sendJson(res, 200, {
+      ok: true,
+      online: Date.now() - phoneRelay.lastSeen < 5000,
+      lastSeen: phoneRelay.lastSeen,
+      accessibility: Boolean(phoneRelay.info.accessibility),
+      pending: phoneRelay.queue.length,
+      lastResult: phoneRelay.lastResult,
+    });
+  }
+
+  if (req.method === "POST" && pathname === "/api/phone/poll") {
+    const body = await readBody(req);
+    phoneRelay.lastSeen = Date.now();
+    phoneRelay.info = { accessibility: Boolean(body.accessibility), platform: String(body.platform || "android") };
+    const command = phoneRelay.queue.shift() || null;
+    return sendJson(res, 200, { ok: true, command });
+  }
+
+  if (req.method === "POST" && pathname === "/api/phone/result") {
+    const body = await readBody(req);
+    const id = String(body.id || "");
+    const result = { ok: Boolean(body.ok), result: body.result ?? null };
+    phoneRelay.lastResult = { ...result, at: new Date().toISOString() };
+    const waiter = phoneRelay.waiters.get(id);
+    if (waiter) {
+      clearTimeout(waiter.timer);
+      phoneRelay.waiters.delete(id);
+      waiter.resolve(result);
+    }
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (req.method === "POST" && pathname === "/api/phone/command") {
+    const body = await readBody(req);
+    const allowed = new Set(["read_screen", "tap_text", "tap", "input", "back", "home", "recents", "swipe", "open_app", "open_settings"]);
+    const action = String(body.action || "");
+    if (!allowed.has(action)) return sendJson(res, 400, { error: `未知手机动作：${action}` });
+    if (phoneRelay.queue.length >= 20) return sendJson(res, 429, { error: "手机任务队列已满" });
+    const id = crypto.randomUUID();
+    const command = { id, action };
+    for (const key of ["text", "name", "page"]) if (body[key] !== undefined) command[key] = String(body[key]).slice(0, 500);
+    for (const key of ["x", "y", "x1", "y1", "x2", "y2"]) if (body[key] !== undefined) command[key] = Number(body[key]);
+    phoneRelay.queue.push(command);
+    const timeoutMs = Math.max(3000, Math.min(60000, Number(body.timeoutMs) || 20000));
+    const outcome = await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        phoneRelay.waiters.delete(id);
+        const index = phoneRelay.queue.indexOf(command);
+        if (index >= 0) phoneRelay.queue.splice(index, 1);
+        resolve({ ok: false, result: "手机在超时时间内没有响应（请确认 App 在前台并已开启无障碍）", timeout: true });
+      }, timeoutMs);
+      phoneRelay.waiters.set(id, { resolve, timer });
+    });
+    if (outcome.timeout) return sendJson(res, 408, { error: outcome.result });
+    return sendJson(res, 200, outcome);
   }
 
   if (req.method === "POST" && pathname === "/api/phone/step") {

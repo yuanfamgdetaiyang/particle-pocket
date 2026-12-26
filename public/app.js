@@ -2803,6 +2803,77 @@ async function runPhoneGoal(goal) {
   }
 }
 
+let phoneAgentStarted = false;
+
+async function execPhoneCommand(cmd) {
+  const bridge = phoneBridge();
+  if (!bridge) return { ok: false, result: "不在 Android App 中" };
+  const needsAccessibility = !["open_settings", "open_app"].includes(cmd.action);
+  if (needsAccessibility && !bridge.accessibilityEnabled()) return { ok: false, result: "无障碍服务未开启" };
+  try {
+    switch (cmd.action) {
+      case "read_screen":
+        return { ok: true, result: bridge.readScreenJson() };
+      case "tap_text":
+        return { ok: Boolean(bridge.tapText(String(cmd.text || ""))), result: "tap_text" };
+      case "tap":
+        return { ok: Boolean(bridge.tapAt(Number(cmd.x), Number(cmd.y))), result: "tap" };
+      case "input":
+        return { ok: Boolean(bridge.setText(String(cmd.text || ""))), result: "input" };
+      case "back":
+      case "home":
+      case "recents":
+        return { ok: Boolean(bridge.globalAction(cmd.action)), result: cmd.action };
+      case "swipe":
+        return { ok: Boolean(bridge.swipe(Number(cmd.x1), Number(cmd.y1), Number(cmd.x2), Number(cmd.y2), 300)), result: "swipe" };
+      case "open_app":
+        return { ok: Boolean(bridge.openApp(String(cmd.name || ""))), result: "open_app" };
+      case "open_settings": {
+        const ok = bridge.openSystemSettings ? Boolean(bridge.openSystemSettings(String(cmd.page || "settings"))) : false;
+        return { ok, result: "open_settings" };
+      }
+      default:
+        return { ok: false, result: "未知动作" };
+    }
+  } catch (error) {
+    return { ok: false, result: String(error?.message || error) };
+  }
+}
+
+async function phoneAgentPoll() {
+  const bridge = phoneBridge();
+  if (!bridge || document.hidden) return;
+  try {
+    const res = await fetch(gatewayUrl("/api/phone/poll"), {
+      method: "POST",
+      headers: gatewayHeaders(),
+      body: JSON.stringify({ accessibility: bridge.accessibilityEnabled(), platform: "android" }),
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    const cmd = data.command;
+    if (!cmd) return;
+    const outcome = await execPhoneCommand(cmd);
+    await fetch(gatewayUrl("/api/phone/result"), {
+      method: "POST",
+      headers: gatewayHeaders(),
+      body: JSON.stringify({ id: cmd.id, ...outcome }),
+    });
+  } catch {
+    // ignore transient network errors; loop keeps polling
+  }
+}
+
+function initPhoneAgent() {
+  if (phoneAgentStarted || !phoneBridge()) return;
+  phoneAgentStarted = true;
+  const loop = async () => {
+    await phoneAgentPoll();
+    setTimeout(loop, 1500);
+  };
+  loop();
+}
+
 function initAndroidCtl() {
   const card = $("#androidCtlCard");
   const bridge = phoneBridge();
@@ -2845,6 +2916,7 @@ function boot() {
   initOfflineBar();
   initPairQr();
   initAndroidCtl();
+  initPhoneAgent();
   loadHiveState();
   loadMcp();
 

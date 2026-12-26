@@ -192,6 +192,37 @@ public class MainActivity extends Activity {
             boolean ok = launchAppByName(name);
             return ok;
         }
+
+        @JavascriptInterface
+        public boolean openSystemSettings(String page) {
+            String action = android.provider.Settings.ACTION_SETTINGS;
+            String p = page == null ? "" : page;
+            if ("storage".equals(p)) action = "android.settings.INTERNAL_STORAGE_SETTINGS";
+            else if ("apps".equals(p)) action = android.provider.Settings.ACTION_APPLICATION_SETTINGS;
+            else if ("battery".equals(p)) action = android.provider.Settings.ACTION_BATTERY_SAVER_SETTINGS;
+            else if ("display".equals(p)) action = android.provider.Settings.ACTION_DISPLAY_SETTINGS;
+            else if ("sound".equals(p)) action = android.provider.Settings.ACTION_SOUND_SETTINGS;
+            else if ("wifi".equals(p)) action = android.provider.Settings.ACTION_WIFI_SETTINGS;
+            else if ("accessibility".equals(p)) action = android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS;
+            else if ("notifications".equals(p)) action = android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS;
+            else if ("privacy".equals(p)) action = "android.settings.PRIVACY_SETTINGS";
+            final String finalAction = action;
+            runOnUiThread(() -> {
+                try {
+                    Intent intent = new Intent(finalAction);
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(intent);
+                } catch (Exception e) {
+                    try {
+                        Intent fallback = new Intent(android.provider.Settings.ACTION_SETTINGS);
+                        fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(fallback);
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+            return true;
+        }
     }
 
     @Override

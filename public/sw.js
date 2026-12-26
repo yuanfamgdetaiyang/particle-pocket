@@ -1,4 +1,4 @@
-const CACHE = "particle-pocket-v4";
+const CACHE = "particle-pocket-v5";
 const SHELL = [
   "/",
   "/index.html",
