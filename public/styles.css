@@ -435,6 +435,26 @@ button { cursor: pointer; }
   text-overflow: ellipsis;
 }
 .a11y-log { max-height: 160px; overflow: auto; display: flex; flex-direction: column; gap: 4px; margin-top: 6px; color: var(--muted); }
+.task-list { display: flex; flex-direction: column; gap: 6px; }
+.task-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+.task-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#taskAction {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  background: color-mix(in srgb, var(--bg-soft) 60%, transparent);
+  color: var(--text);
+  font-size: 13px;
+}
 .field-row input { flex: 1; min-width: 0; }
 
 .remote-feed { flex: 1; }

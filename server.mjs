@@ -14,6 +14,7 @@ const DATA_DIR = path.join(__dirname, "data");
 const CONFIG_FILE = path.join(DATA_DIR, "config.json");
 const SESSION_FILE = path.join(DATA_DIR, "session.json");
 const REPLAYS_FILE = path.join(DATA_DIR, "replays.json");
+const TASKS_FILE = path.join(DATA_DIR, "tasks.json");
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
@@ -97,6 +98,90 @@ let session = await readJson(SESSION_FILE, { messages: [], updatedAt: null });
 if (!Array.isArray(session.messages)) session = { messages: [], updatedAt: null };
 let replays = await readJson(REPLAYS_FILE, {});
 const phoneRelay = { queue: [], waiters: new Map(), lastSeen: 0, info: { accessibility: false }, lastResult: null };
+let tasks = await readJson(TASKS_FILE, []);
+if (!Array.isArray(tasks)) tasks = [];
+
+const TASK_ACTIONS = new Set([
+  "read_screen", "tap_text", "tap", "input", "back", "home", "recents", "swipe", "open_app", "open_settings",
+  "scan_storage", "storage_overview", "delete_files", "open_files_access", "clipboard_get", "clipboard_set", "prompt",
+]);
+
+function taskWhenValid(when) {
+  return /^daily@([01]\d|2[0-3]):[0-5]\d$/.test(when) || /^every@([1-9]\d{0,3})m$/.test(when);
+}
+
+function taskDue(task, now) {
+  if (task.when.startsWith("daily@")) {
+    const [hh, mm] = task.when.slice(6).split(":").map(Number);
+    const target = new Date(now);
+    target.setHours(hh, mm, 0, 0);
+    if (now >= target.getTime() && now - target.getTime() <= 10 * 60 * 1000) {
+      const last = task.lastRun ? Date.parse(task.lastRun) : 0;
+      return last < target.getTime();
+    }
+    return false;
+  }
+  const m = task.when.match(/^every@(\d+)m$/);
+  if (!m) return false;
+  const last = task.lastRun ? Date.parse(task.lastRun) : 0;
+  return now - last >= Number(m[1]) * 60 * 1000;
+}
+
+function taskCommand(action, value) {
+  const command = { id: crypto.randomUUID(), action };
+  const val = String(value || "").trim();
+  if (action === "open_app") command.name = val;
+  else if (action === "open_settings") command.page = val || "settings";
+  else if (action === "tap_text" || action === "input" || action === "clipboard_set") command.text = val;
+  return command;
+}
+
+function waitPhoneCommand(command, timeoutMs = 20000) {
+  phoneRelay.queue.push(command);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      phoneRelay.waiters.delete(command.id);
+      const index = phoneRelay.queue.indexOf(command);
+      if (index >= 0) phoneRelay.queue.splice(index, 1);
+      resolve({ ok: false, result: "手机在超时时间内没有响应", timeout: true });
+    }, timeoutMs);
+    phoneRelay.waiters.set(command.id, { resolve, timer });
+  });
+}
+
+async function runTask(task) {
+  if (task.running) return;
+  task.running = true;
+  task.lastRun = new Date().toISOString();
+  task.lastStatus = "running";
+  try {
+    if (task.action === "prompt") {
+      const prompt = task.value || task.name;
+      const reply = await streamReply(config, [{ role: "user", content: prompt }], () => {}, config.system);
+      await appendSession({ role: "user", content: prompt });
+      await appendSession({ role: "assistant", content: reply });
+      task.lastStatus = "ok";
+    } else {
+      if (Date.now() - phoneRelay.lastSeen > 20000) throw new Error("手机不在线");
+      const outcome = await waitPhoneCommand(taskCommand(task.action, task.value));
+      task.lastStatus = outcome.ok ? "ok" : `failed: ${String(outcome.result || "").slice(0, 120)}`;
+    }
+  } catch (error) {
+    task.lastStatus = `failed: ${error?.message || error}`;
+  } finally {
+    task.running = false;
+  }
+  await writeJson(TASKS_FILE, tasks).catch(() => {});
+}
+
+setInterval(() => {
+  const now = Date.now();
+  for (const task of tasks) {
+    if (task.running || task.enabled === false) continue;
+    if (!taskDue(task, now)) continue;
+    runTask(task);
+  }
+}, 15000).unref?.();
 if (!replays || typeof replays !== "object" || Array.isArray(replays)) replays = {};
 
 function publicConfig() {
@@ -597,7 +682,7 @@ function testMcpServer(server) {
       params: {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "particle-pocket", version: "0.21.0" },
+        clientInfo: { name: "particle-pocket", version: "0.22.0" },
       },
     });
   });
@@ -667,7 +752,7 @@ function createMcpClient(server) {
     await request("initialize", {
       protocolVersion: "2024-11-05",
       capabilities: {},
-      clientInfo: { name: "particle-pocket", version: "0.21.0" },
+      clientInfo: { name: "particle-pocket", version: "0.22.0" },
     });
     notify("notifications/initialized");
   })();
@@ -901,7 +986,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       ok: true,
       name: "particle-pocket",
-      version: "0.21.0",
+      version: "0.22.0",
       mode: config.mode,
       tokenRequired: Boolean(TOKEN),
       host: HOST,
@@ -930,6 +1015,53 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && pathname === "/api/chat") {
     const body = await readBody(req);
     return handleChat(req, res, body);
+  }
+
+  if (req.method === "GET" && pathname === "/api/tasks") {
+    return sendJson(res, 200, { tasks: tasks.map(({ running, ...rest }) => rest) });
+  }
+
+  if (req.method === "POST" && pathname === "/api/tasks") {
+    const body = await readBody(req);
+    const name = String(body.name || "").trim().slice(0, 60) || "未命名任务";
+    const when = String(body.when || "").trim();
+    const action = String(body.action || "").trim();
+    const value = String(body.value || "").trim().slice(0, 500);
+    if (!taskWhenValid(when)) return sendJson(res, 400, { error: "计划格式应为 daily@HH:MM 或 every@Nm" });
+    if (!TASK_ACTIONS.has(action)) return sendJson(res, 400, { error: "不支持的动作" });
+    if (tasks.length >= 50) return sendJson(res, 429, { error: "定时任务已达上限" });
+    const task = {
+      id: crypto.randomUUID(),
+      name,
+      when,
+      action,
+      value,
+      enabled: true,
+      createdAt: new Date().toISOString(),
+      lastRun: when.startsWith("every@") ? new Date().toISOString() : null,
+      lastStatus: "",
+    };
+    tasks.push(task);
+    await writeJson(TASKS_FILE, tasks);
+    return sendJson(res, 200, { task });
+  }
+
+  if (req.method === "POST" && pathname.startsWith("/api/tasks/") && pathname.endsWith("/run")) {
+    const id = pathname.slice("/api/tasks/".length, -"/run".length);
+    const task = tasks.find((t) => t.id === id);
+    if (!task) return sendJson(res, 404, { error: "任务不存在" });
+    if (task.running) return sendJson(res, 409, { error: "任务正在执行" });
+    runTask(task);
+    return sendJson(res, 200, { ok: true, task });
+  }
+
+  if (req.method === "DELETE" && pathname.startsWith("/api/tasks/")) {
+    const id = pathname.slice("/api/tasks/".length);
+    const index = tasks.findIndex((t) => t.id === id);
+    if (index < 0) return sendJson(res, 404, { error: "任务不存在" });
+    tasks.splice(index, 1);
+    await writeJson(TASKS_FILE, tasks);
+    return sendJson(res, 200, { ok: true });
   }
 
   if (req.method === "GET" && pathname === "/api/phone/status") {

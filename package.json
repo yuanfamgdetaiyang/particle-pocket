@@ -1,6 +1,6 @@
 {
   "name": "particle-pocket",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "private": true,
   "description": "Particle-1 in your pocket — a mobile PWA + PC gateway that shares one Particle-1 session across your phone and computer.",
   "type": "module",

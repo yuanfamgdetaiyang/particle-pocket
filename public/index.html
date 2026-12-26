@@ -322,6 +322,30 @@
           </div>
         </div>
 
+        <div class="card" id="tasksCard">
+          <h3 data-i18n="定时任务">定时任务</h3>
+          <p class="muted small" data-i18n="按计划自动执行手机动作或让模型发一段回复（网关在线时生效）。">按计划自动执行手机动作或让模型发一段回复（网关在线时生效）。</p>
+          <div class="field-row">
+            <input id="taskName" type="text" placeholder="任务名称" data-i18n-placeholder="任务名称">
+            <input id="taskWhen" type="text" placeholder="daily@08:00 或 every@30m" data-i18n-placeholder="daily@08:00 或 every@30m" spellcheck="false">
+          </div>
+          <div class="field-row">
+            <select id="taskAction">
+              <option value="open_app">open_app</option>
+              <option value="open_settings">open_settings</option>
+              <option value="scan_storage">scan_storage</option>
+              <option value="read_screen">read_screen</option>
+              <option value="tap_text">tap_text</option>
+              <option value="back">back</option>
+              <option value="home">home</option>
+              <option value="prompt">prompt</option>
+            </select>
+            <input id="taskValue" type="text" placeholder="参数（应用名 / 设置页 / 提示词）" data-i18n-placeholder="参数（应用名 / 设置页 / 提示词）">
+            <button class="btn" id="taskAdd" type="button" data-i18n="添加">添加</button>
+          </div>
+          <div class="task-list" id="taskList"></div>
+        </div>
+
         <div class="card hidden" id="androidCtlCard">
           <h3 data-i18n="手机操控">手机操控</h3>
           <p class="muted small" id="a11yStatus"></p>
@@ -364,7 +388,7 @@
           <div class="replay-result hidden" id="replayResult"></div>
         </div>
 
-        <p class="footer-note"><span data-i18n="Particle-1 · 由 Particle AI 创造 ·">Particle-1 · 由 Particle AI 创造 ·</span> <span id="appVersion">v0.21.0</span></p>
+        <p class="footer-note"><span data-i18n="Particle-1 · 由 Particle AI 创造 ·">Particle-1 · 由 Particle AI 创造 ·</span> <span id="appVersion">v0.22.0</span></p>
       </section>
     </main>
 

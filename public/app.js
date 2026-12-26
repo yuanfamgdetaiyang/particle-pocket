@@ -2665,6 +2665,78 @@ async function initPairQr() {
   }
 }
 
+/* ───────────── 定时任务 ───────────── */
+
+function renderTasks(list) {
+  const box = $("#taskList");
+  if (!box) return;
+  if (!Array.isArray(list) || !list.length) {
+    box.innerHTML = `<div class="muted small">${escapeHtml(t("暂无定时任务"))}</div>`;
+    return;
+  }
+  box.innerHTML = "";
+  for (const task of list) {
+    const row = document.createElement("div");
+    row.className = "task-item";
+    const info = document.createElement("span");
+    const status = task.lastStatus ? ` · ${task.lastStatus}` : "";
+    info.textContent = `${task.name} · ${task.when} · ${task.action}${task.value ? ` ${task.value}` : ""}${status}`;
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "btn danger";
+    del.textContent = t("删除");
+    del.addEventListener("click", async () => {
+      await fetch(gatewayUrl(`/api/tasks/${encodeURIComponent(task.id)}`), { method: "DELETE", headers: gatewayHeaders() });
+      loadTasks();
+    });
+    row.appendChild(info);
+    row.appendChild(del);
+    box.appendChild(row);
+  }
+}
+
+async function loadTasks() {
+  try {
+    const res = await fetch(gatewayUrl("/api/tasks"), { headers: gatewayHeaders() });
+    if (!res.ok) return;
+    const data = await res.json();
+    renderTasks(data.tasks || []);
+  } catch {
+    // offline or unauthorized; keep the empty state
+  }
+}
+
+function initTasks() {
+  const card = $("#tasksCard");
+  if (!card) return;
+  loadTasks();
+  $("#taskAdd")?.addEventListener("click", async () => {
+    const name = $("#taskName").value.trim() || "未命名任务";
+    const when = $("#taskWhen").value.trim();
+    const action = $("#taskAction").value;
+    const value = $("#taskValue").value.trim();
+    if (!when) return;
+    try {
+      const res = await fetch(gatewayUrl("/api/tasks"), {
+        method: "POST",
+        headers: gatewayHeaders(),
+        body: JSON.stringify({ name, when, action, value }),
+      });
+      if (!res.ok) {
+        const info = await res.json().catch(() => ({}));
+        toast(info.error || "保存失败");
+        return;
+      }
+      $("#taskName").value = "";
+      $("#taskWhen").value = "";
+      $("#taskValue").value = "";
+      loadTasks();
+    } catch (error) {
+      toast(`保存失败：${error.message}`);
+    }
+  });
+}
+
 /* ───────────── Android 手机操控 ───────────── */
 
 function phoneBridge() {
@@ -2995,6 +3067,7 @@ function boot() {
   initPairQr();
   initAndroidCtl();
   initPhoneAgent();
+  initTasks();
   loadHiveState();
   loadMcp();
 
