@@ -101,11 +101,13 @@ npm run pocket       # 另开一个终端，加入共享会话（可选）
 
 ### Android 安装包（APK）
 
-[Releases](https://github.com/yuanfamgdetaiyang/particle-pocket/releases) 提供 `particle-pocket-0.17.0.apk`（约 310 KB）。安装后首次打开会先要求填写电脑网关地址（例如 `http://192.168.1.10:4173`），进入后再在「电脑」页填入同一个 token；之后每次打开会直接进入。语音输入会请求麦克风权限。
+[Releases](https://github.com/yuanfamgdetaiyang/particle-pocket/releases) 提供 `particle-pocket-0.18.0.apk`（约 310 KB）。安装后首次打开会先要求填写电脑网关地址（例如 `http://192.168.1.10:4173`），进入后再在「电脑」页填入同一个 token；之后每次打开会直接进入。语音输入会请求麦克风权限。
 
 **扫码直连**：电脑端用 `npm run lan` 启动网关后，在本机浏览器打开 <http://127.0.0.1:4173> →「电脑」页 →「显示配对二维码」，手机 App 首页点「扫码连接」对准屏幕上的二维码，就会自动填入局域网地址和 token 并直接连上，不需要手动输入。
 
 **手机操控**：APK 的「设置」页会多出一张「手机操控」卡片。点「开启无障碍权限」跳到系统设置启用 Particle-1 Pocket 的无障碍服务后，可以读取当前屏幕、点按屏幕上的可见元素、向输入框写入文字、返回/主页/最近任务。接入真实模型后，在输入框说一句目标（例如「打开设置并把深色模式打开」），Particle-1 会读取当前屏幕并一步步执行，最多 8 步；演示模式只支持手动操作。无障碍权限只在本机使用，所有操作都由你主动发起。
+
+**手机文件扫描**：APK「设置 → 手机操控」里新增「文件访问权限」和「扫描存储」。授予系统的「所有文件访问权限」后，App 会扫描共享存储，返回总空间/剩余空间、按图片/视频/音频/文档/APK/压缩包分类的占用，以及最大的 80 个文件列表；电脑端的 MCP 工具也提供 `phone_scan_storage`、`phone_delete_files`（删除前务必让用户确认路径）和 `phone_open_files_access`。扫描在手机上本地完成，不上传文件内容。
 
 **从电脑上的 Agent 遥控手机**：`mcp/phone-server.mjs` 把手机能力暴露成 MCP 工具（`phone_status`、`phone_read_screen`、`phone_tap_text`、`phone_tap`、`phone_input`、`phone_global`、`phone_swipe`、`phone_open_app`、`phone_open_settings`）。在设置 → MCP 服务器里添加：命令 `node`，参数 `mcp/phone-server.mjs --url http://127.0.0.1:4173 --token <配对 token>`。手机 App 保持在前台并开启无障碍后，电脑上的模型/agent 就能通过 `/api/phone/command` 驱动手机，例如打开系统存储设置、逐项清理缓存，或读取屏幕再决定下一步。网关接口：`/api/phone/poll`（手机拉取指令）、`/api/phone/result`（回传结果）、`/api/phone/command`（电脑下发并等待结果）、`/api/phone/status`。
 

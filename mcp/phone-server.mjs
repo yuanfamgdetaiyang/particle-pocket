@@ -110,6 +110,27 @@ const tools = [
       required: ["page"],
     },
   },
+  {
+    name: "phone_scan_storage",
+    description: "扫描手机共享存储：返回总空间/剩余空间、分类占用、以及最大的文件列表（需要「所有文件访问权限」）",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "phone_delete_files",
+    description: "删除手机共享存储中的指定文件（不可恢复，先跟用户确认路径再调用）",
+    inputSchema: {
+      type: "object",
+      properties: {
+        paths: { type: "array", items: { type: "string" }, description: "要删除的文件绝对路径列表" },
+      },
+      required: ["paths"],
+    },
+  },
+  {
+    name: "phone_open_files_access",
+    description: "打开系统的「所有文件访问权限」设置页，让用户授权本 App 读取手机文件",
+    inputSchema: { type: "object", properties: {} },
+  },
 ];
 
 function reply(id, result) {
@@ -151,6 +172,26 @@ async function callTool(name, a) {
   }
   if (name === "phone_open_app") return textResult((await phone("open_app", { name: String(a.name || "") })).ok ? "已打开应用" : "未找到应用");
   if (name === "phone_open_settings") return textResult((await phone("open_settings", { page: String(a.page || "settings") })).ok ? "已打开设置页面" : "打开失败");
+  if (name === "phone_scan_storage") {
+    const out = await phone("scan_storage");
+    const result = out.result;
+    if (typeof result === "string" && result.trim().startsWith("{")) {
+      try {
+        return textResult(JSON.stringify(JSON.parse(result), null, 2));
+      } catch {
+        return textResult(result);
+      }
+    }
+    return textResult(result);
+  }
+  if (name === "phone_delete_files") {
+    const paths = Array.isArray(a.paths) ? a.paths.map(String) : [];
+    if (!paths.length) return textResult("没有提供要删除的文件路径");
+    return textResult(await phone("delete_files", { paths }));
+  }
+  if (name === "phone_open_files_access") {
+    return textResult((await phone("open_files_access")).ok ? "已打开所有文件访问权限设置页" : "打开失败");
+  }
   return null;
 }
 

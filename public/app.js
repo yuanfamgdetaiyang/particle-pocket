@@ -2832,6 +2832,21 @@ async function execPhoneCommand(cmd) {
         const ok = bridge.openSystemSettings ? Boolean(bridge.openSystemSettings(String(cmd.page || "settings"))) : false;
         return { ok, result: "open_settings" };
       }
+      case "scan_storage":
+      case "storage_overview":
+        return { ok: true, result: bridge.scanStorage ? bridge.scanStorage() : "此版本 App 不支持扫描存储" };
+      case "delete_files": {
+        if (!bridge.deleteFiles) return { ok: false, result: "此版本 App 不支持删除文件" };
+        const raw = bridge.deleteFiles(JSON.stringify(Array.isArray(cmd.paths) ? cmd.paths : []));
+        let list = [];
+        try { list = JSON.parse(raw); } catch {}
+        const deleted = list.filter((x) => x.ok).length;
+        return { ok: deleted > 0, result: { deleted, total: list.length, items: list } };
+      }
+      case "open_files_access":
+        if (!bridge.openAllFilesAccessSettings) return { ok: false, result: "此版本 App 不支持" };
+        bridge.openAllFilesAccessSettings();
+        return { ok: true, result: "open_files_access" };
       default:
         return { ok: false, result: "未知动作" };
     }
@@ -2885,6 +2900,27 @@ function initAndroidCtl() {
   $("#a11yRead")?.addEventListener("click", () => {
     phoneStatus();
     renderPhoneScreen();
+  });
+  $("#a11yFiles")?.addEventListener("click", () => {
+    if (bridge.openAllFilesAccessSettings) bridge.openAllFilesAccessSettings();
+  });
+  $("#a11yScan")?.addEventListener("click", () => {
+    if (!bridge.scanStorage) return;
+    let data;
+    try { data = JSON.parse(bridge.scanStorage()); } catch { data = {}; }
+    if (!data.ok) {
+      phoneLog("扫描失败");
+      return;
+    }
+    if (data.needPermission) {
+      phoneLog(t("未授予「所有文件访问权限」：先点「文件访问权限」开启。"));
+      return;
+    }
+    const gb = (n) => `${(Number(n || 0) / 1073741824).toFixed(1)} GB`;
+    phoneLog(`已扫描 ${data.fileCount || 0} 个文件，共 ${gb(data.scannedBytes)}，剩余空间 ${gb(data.freeBytes)}`);
+    for (const f of (data.files || []).slice(0, 12)) {
+      phoneLog(`${(Number(f.size) / 1048576).toFixed(1)} MB  ${f.path}`);
+    }
   });
   $("#a11yBack")?.addEventListener("click", () => bridge.globalAction("back"));
   $("#a11yHome")?.addEventListener("click", () => bridge.globalAction("home"));

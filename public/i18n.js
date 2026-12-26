@@ -59,6 +59,9 @@ export const DICT = {
     "无障碍未开启：点上面的按钮，在系统设置里打开 Particle-1 Pocket 的无障碍服务。": "Accessibility is off: tap the button above and enable Particle-1 Pocket in system settings.",
     "无障碍已开启": "Accessibility is on",
     "演示模式无法操作手机：请先在模型频道接入真实模型。": "Phone control needs a real model: switch the model channel first.",
+    "文件访问权限": "File access",
+    "扫描存储": "Scan storage",
+    "未授予「所有文件访问权限」：先点「文件访问权限」开启。": "All-files access is not granted: tap \"File access\" above to enable it.",
     "连接": "Connect",
     "配对 token（仅 --lan 模式需要）": "Pairing token (only for --lan)",
     "在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。":
@@ -252,6 +255,9 @@ export const DICT = {
     "无障碍未开启：点上面的按钮，在系统设置里打开 Particle-1 Pocket 的无障碍服务。": "ユーザー補助が無効です：上のボタンを押し、システム設定で Particle-1 Pocket のユーザー補助を有効にしてください。",
     "无障碍已开启": "ユーザー補助は有効です",
     "演示模式无法操作手机：请先在模型频道接入真实模型。": "デモモードではスマホを操作できません。先にモデルチャネルを接続してください。",
+    "文件访问权限": "ファイルアクセス権限",
+    "扫描存储": "ストレージをスキャン",
+    "未授予「所有文件访问权限」：先点「文件访问权限」开启。": "「すべてのファイルへのアクセス」が許可されていません：上の「ファイルアクセス権限」から有効にしてください。",
     "连接": "接続",
     "配对 token（仅 --lan 模式需要）": "ペアリング token（--lan モードのみ）",
     "在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。":
@@ -442,6 +448,9 @@ export const DICT = {
     "无障碍未开启：点上面的按钮，在系统设置里打开 Particle-1 Pocket 的无障碍服务。": "접근성이 꺼져 있습니다. 위 버튼을 눌러 시스템 설정에서 Particle-1 Pocket 접근성을 켜세요.",
     "无障碍已开启": "접근성 켜짐",
     "演示模式无法操作手机：请先在模型频道接入真实模型。": "데모 모드에서는 휴대폰을 조작할 수 없습니다. 먼저 모델 채널을 연결하세요.",
+    "文件访问权限": "파일 접근 권한",
+    "扫描存储": "저장공간 스캔",
+    "未授予「所有文件访问权限」：先点「文件访问权限」开启。": "「모든 파일 접근」 권한이 없습니다. 위의 「파일 접근 권한」을 눌러 허용하세요.",
     "连接": "연결",
     "配对 token（仅 --lan 模式需要）": "페어링 token (--lan 모드만 필요)",
     "在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。":
@@ -632,6 +641,9 @@ export const DICT = {
     "无障碍未开启：点上面的按钮，在系统设置里打开 Particle-1 Pocket 的无障碍服务。": "Спец. возможности выключены: нажмите кнопку выше и включите Particle-1 Pocket в настройках системы.",
     "无障碍已开启": "Спец. возможности включены",
     "演示模式无法操作手机：请先在模型频道接入真实模型。": "В демо-режиме управление телефоном недоступно: сначала подключите канал модели.",
+    "文件访问权限": "Доступ к файлам",
+    "扫描存储": "Сканировать память",
+    "未授予「所有文件访问权限」：先点「文件访问权限」开启。": "Нет доступа ко всем файлам: нажмите «Доступ к файлам» выше и включите его.",
     "连接": "Подключить",
     "配对 token（仅 --lan 模式需要）": "Токен пары (только для --lan)",
     "在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。":
@@ -822,6 +834,9 @@ export const DICT = {
     "无障碍未开启：点上面的按钮，在系统设置里打开 Particle-1 Pocket 的无障碍服务。": "La accesibilidad está desactivada: pulsa el botón de arriba y activa Particle-1 Pocket en los ajustes del sistema.",
     "无障碍已开启": "Accesibilidad activada",
     "演示模式无法操作手机：请先在模型频道接入真实模型。": "El modo demo no puede controlar el teléfono: conecta primero un canal de modelo.",
+    "文件访问权限": "Acceso a archivos",
+    "扫描存储": "Escanear almacenamiento",
+    "未授予「所有文件访问权限」：先点「文件访问权限」开启。": "No se ha concedido el acceso a todos los archivos: pulsa «Acceso a archivos» arriba para activarlo.",
     "连接": "Conectar",
     "配对 token（仅 --lan 模式需要）": "Token de emparejamiento (solo para --lan)",
     "在电脑的项目目录运行 <code>npm run lan</code>，终端会打印局域网地址和 token；再运行 <code>npm run pocket</code>，电脑终端就加入同一个会话。":

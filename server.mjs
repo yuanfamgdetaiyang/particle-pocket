@@ -597,7 +597,7 @@ function testMcpServer(server) {
       params: {
         protocolVersion: "2024-11-05",
         capabilities: {},
-        clientInfo: { name: "particle-pocket", version: "0.17.0" },
+        clientInfo: { name: "particle-pocket", version: "0.18.0" },
       },
     });
   });
@@ -667,7 +667,7 @@ function createMcpClient(server) {
     await request("initialize", {
       protocolVersion: "2024-11-05",
       capabilities: {},
-      clientInfo: { name: "particle-pocket", version: "0.17.0" },
+      clientInfo: { name: "particle-pocket", version: "0.18.0" },
     });
     notify("notifications/initialized");
   })();
@@ -897,7 +897,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, {
       ok: true,
       name: "particle-pocket",
-      version: "0.17.0",
+      version: "0.18.0",
       mode: config.mode,
       tokenRequired: Boolean(TOKEN),
       host: HOST,
@@ -963,13 +963,17 @@ async function handleApi(req, res, url) {
 
   if (req.method === "POST" && pathname === "/api/phone/command") {
     const body = await readBody(req);
-    const allowed = new Set(["read_screen", "tap_text", "tap", "input", "back", "home", "recents", "swipe", "open_app", "open_settings"]);
+    const allowed = new Set([
+      "read_screen", "tap_text", "tap", "input", "back", "home", "recents", "swipe", "open_app", "open_settings",
+      "scan_storage", "storage_overview", "delete_files", "open_files_access",
+    ]);
     const action = String(body.action || "");
     if (!allowed.has(action)) return sendJson(res, 400, { error: `未知手机动作：${action}` });
     if (phoneRelay.queue.length >= 20) return sendJson(res, 429, { error: "手机任务队列已满" });
     const id = crypto.randomUUID();
     const command = { id, action };
     for (const key of ["text", "name", "page"]) if (body[key] !== undefined) command[key] = String(body[key]).slice(0, 500);
+    if (Array.isArray(body.paths)) command.paths = body.paths.slice(0, 200).map((p) => String(p).slice(0, 1000));
     for (const key of ["x", "y", "x1", "y1", "x2", "y2"]) if (body[key] !== undefined) command[key] = Number(body[key]);
     phoneRelay.queue.push(command);
     const timeoutMs = Math.max(3000, Math.min(60000, Number(body.timeoutMs) || 20000));

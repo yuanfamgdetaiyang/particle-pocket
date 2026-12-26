@@ -17,7 +17,13 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 public class MainActivity extends Activity {
     private static final String PREFS = "particle_pocket";
@@ -194,6 +200,45 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean hasAllFilesAccess() {
+            return MainActivity.this.hasAllFilesAccess();
+        }
+
+        @JavascriptInterface
+        public void openAllFilesAccessSettings() {
+            runOnUiThread(() -> {
+                try {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                        Intent intent = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                        intent.setData(Uri.parse("package:" + getPackageName()));
+                        startActivity(intent);
+                    } else {
+                        requestPermissions(new String[]{
+                                Manifest.permission.READ_EXTERNAL_STORAGE,
+                                Manifest.permission.WRITE_EXTERNAL_STORAGE
+                        }, 3001);
+                    }
+                } catch (Exception e) {
+                    try {
+                        Intent fallback = new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
+                        startActivity(fallback);
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String scanStorage() {
+            return scanStorageJson();
+        }
+
+        @JavascriptInterface
+        public String deleteFiles(String pathsJson) {
+            return deleteFilesJson(pathsJson);
+        }
+
+        @JavascriptInterface
         public boolean openSystemSettings(String page) {
             String action = android.provider.Settings.ACTION_SETTINGS;
             String p = page == null ? "" : page;
@@ -261,6 +306,127 @@ public class MainActivity extends Activity {
             filePathCallback.onReceiveValue(results);
             filePathCallback = null;
         }
+    }
+
+    private static final String STORAGE_ROOT = android.os.Environment.getExternalStorageDirectory().getAbsolutePath();
+
+    private boolean hasAllFilesAccess() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            return android.os.Environment.isExternalStorageManager();
+        }
+        return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private String scanStorageJson() {
+        JSONObject out = new JSONObject();
+        try {
+            out.put("ok", true);
+            out.put("allFiles", hasAllFilesAccess());
+            android.os.StatFs stat = new android.os.StatFs(STORAGE_ROOT);
+            out.put("totalBytes", stat.getTotalBytes());
+            out.put("freeBytes", stat.getAvailableBytes());
+            if (!hasAllFilesAccess()) {
+                out.put("needPermission", true);
+                out.put("files", new JSONArray());
+                return out.toString();
+            }
+            long[] categoryBytes = new long[7];
+            final List<File> largest = new ArrayList<>();
+            final long[] totalBytes = {0};
+            final int[] count = {0};
+            walkStorage(new File(STORAGE_ROOT), 0, count, totalBytes, categoryBytes, largest);
+            Collections.sort(largest, (a, b) -> Long.compare(b.length(), a.length()));
+            JSONArray files = new JSONArray();
+            for (int i = 0; i < Math.min(80, largest.size()); i++) {
+                File f = largest.get(i);
+                JSONObject item = new JSONObject();
+                item.put("path", f.getAbsolutePath());
+                item.put("size", f.length());
+                item.put("name", f.getName());
+                files.put(item);
+            }
+            out.put("files", files);
+            out.put("fileCount", count[0]);
+            out.put("scannedBytes", totalBytes[0]);
+            JSONObject cats = new JSONObject();
+            String[] names = {"images", "videos", "audio", "documents", "apk", "archives", "other"};
+            for (int i = 0; i < names.length; i++) cats.put(names[i], categoryBytes[i]);
+            out.put("categories", cats);
+        } catch (Exception e) {
+            try {
+                out.put("ok", false);
+                out.put("error", String.valueOf(e.getMessage()));
+            } catch (Exception ignored) {
+            }
+        }
+        return out.toString();
+    }
+
+    private void walkStorage(File dir, int depth, int[] count, long[] totalBytes, long[] categoryBytes, List<File> largest) {
+        if (dir == null || depth > 8 || count[0] > 60000) return;
+        File[] children;
+        try {
+            children = dir.listFiles();
+        } catch (Exception e) {
+            return;
+        }
+        if (children == null) return;
+        for (File f : children) {
+            try {
+                if (f.isDirectory()) {
+                    if (depth == 0 && f.getName().equals("Android")) continue;
+                    walkStorage(f, depth + 1, count, totalBytes, categoryBytes, largest);
+                } else if (f.isFile()) {
+                    long len = f.length();
+                    count[0]++;
+                    totalBytes[0] += len;
+                    categoryBytes[categorizeFile(f.getName())] += len;
+                    if (len >= 1024 * 1024) {
+                        largest.add(f);
+                        if (largest.size() > 300) {
+                            Collections.sort(largest, (a, b) -> Long.compare(b.length(), a.length()));
+                            while (largest.size() > 90) largest.remove(largest.size() - 1);
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private int categorizeFile(String name) {
+        String n = name.toLowerCase();
+        if (n.matches(".*\\.(jpg|jpeg|png|gif|webp|heic|bmp)$")) return 0;
+        if (n.matches(".*\\.(mp4|mov|mkv|avi|3gp|webm)$")) return 1;
+        if (n.matches(".*\\.(mp3|wav|flac|aac|m4a|ogg)$")) return 2;
+        if (n.matches(".*\\.(pdf|doc|docx|xls|xlsx|ppt|pptx|txt|md|epub)$")) return 3;
+        if (n.endsWith(".apk")) return 4;
+        if (n.matches(".*\\.(zip|rar|7z|tar|gz)$")) return 5;
+        return 6;
+    }
+
+    private String deleteFilesJson(String pathsJson) {
+        JSONArray result = new JSONArray();
+        try {
+            JSONArray paths = new JSONArray(pathsJson);
+            for (int i = 0; i < Math.min(paths.length(), 200); i++) {
+                String path = paths.getString(i);
+                JSONObject item = new JSONObject();
+                item.put("path", path);
+                try {
+                    File f = new File(path);
+                    String canonical = f.getCanonicalPath();
+                    boolean allowed = canonical.startsWith(STORAGE_ROOT + File.separator) && !canonical.equals(STORAGE_ROOT);
+                    boolean ok = allowed && f.exists() && f.isFile() && f.delete();
+                    item.put("ok", ok);
+                } catch (Exception e) {
+                    item.put("ok", false);
+                }
+                result.put(item);
+            }
+        } catch (Exception ignored) {
+        }
+        return result.toString();
     }
 
     private boolean launchAppByName(String name) {
