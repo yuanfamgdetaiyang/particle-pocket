@@ -101,7 +101,7 @@ npm run pocket       # 另开一个终端，加入共享会话（可选）
 
 ### Android 安装包（APK）
 
-[Releases](https://github.com/yuanfamgdetaiyang/particle-pocket/releases) 提供 `particle-pocket-0.23.0.apk`（约 45 MB，含离线 OCR 模型）。安装后首次打开会先要求填写电脑网关地址（例如 `http://192.168.1.10:4173`），进入后再在「电脑」页填入同一个 token；之后每次打开会直接进入。语音输入会请求麦克风权限。
+[Releases](https://github.com/yuanfamgdetaiyang/particle-pocket/releases) 提供 `particle-pocket-0.23.0.apk`（约 16 MB，含离线 OCR 模型）。安装后首次打开会先要求填写电脑网关地址（例如 `http://192.168.1.10:4173`），进入后再在「电脑」页填入同一个 token；之后每次打开会直接进入。语音输入会请求麦克风权限。
 
 **扫码直连**：电脑端用 `npm run lan` 启动网关后，在本机浏览器打开 <http://127.0.0.1:4173> →「电脑」页 →「显示配对二维码」，手机 App 首页点「扫码连接」对准屏幕上的二维码，就会自动填入局域网地址和 token 并直接连上，不需要手动输入。
 
